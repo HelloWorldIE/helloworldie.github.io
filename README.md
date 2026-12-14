@@ -7,7 +7,9 @@ One page to find every HelloWorld project, read about it, try its demo and brows
 - **The City:** a 3D town with a plot for every project. Your browser builds each plot from the
   project's files and its details on GitHub: its building, its people, its grounds and its state. The road runs
   from idea to live, and retired projects stand down old lanes. The key says what every object
-  means. Take a tour, search, walk the streets, or look inside a project to see its files.
+  means. Take a tour, search, walk the streets, or look inside a project. There each file of code,
+  writing or settings is a building, with a floor for every 100 lines. Code has windows in the
+  shape of its language. Pictures, fonts, data and other files stand as parts from the town.
 - **Discover, All projects, the Map, Idea to live, Connections, Live sites, What's new:** find
   projects by category, kind, status and the tools they use. Choose how much detail to see:
   Overview, How it's built or Code.

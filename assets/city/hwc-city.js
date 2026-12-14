@@ -30,6 +30,7 @@ import { variantGeometry, variantFor, fileTone, familyFor, extOf, signatureOf, K
 import { layoutPoly, plotToSite, blobPolygon, polyCentroid, inradiusAt, polyArea, seedPlan, roundPoly } from './city-plan.js?v=1';
 import * as P from './city-props.js?v=2';
 import { helloworld } from '../mascot/characters/helloworld.js';
+import { fileFacts, shapeGeometry, fileMaterial, fileDepthMaterial, fileUniforms, setFileColours, thingGeometry, thingTheme, thingMaterial, insideKey, insidePicture, THEMES as TOWN_THEMES, MAX_CONES, FLOOR_H, THING } from './inside/inside.js?v=1';
 import { buildTown, preloadKit, LINE_Y as TOWN_LINE_Y, HOOKS as TOWN_HOOKS, ICONS as TOWN_ICONS, KEY_SVG as TOWN_SVG, keyGlyph as townGlyph } from './town/town.js?v=5';
 export { TOWN_SVG, townGlyph };
 
@@ -149,6 +150,7 @@ function inPoly(poly, x, z) {
 /* One material for every building. Floor lines are drawn in the shader from the building's real
    height. `aLit` turns the cap Signal Violet (1, hover) and tints the body too (2, selected); the
    change eases over about 0.6 s on the CPU side. No emission, no glow: matte paper. */
+const TMP_C = new THREE.Color();
 function towerMaterial(uniforms) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
   mat.onBeforeCompile = (shader) => {
@@ -377,6 +379,10 @@ export class City {
     this.ringA = 0; this.ringTarget = 0;
 
     this.towerMat = towerMaterial(this.uniforms);
+    /* inside a project: file buildings with windows floor by floor, and the town's things */
+    this.fileU = Object.assign({ uAccent: this.uniforms.uAccent }, fileUniforms());
+    this.fileMat = fileMaterial(this.fileU); this.fileDepth = fileDepthMaterial(); this.thingMat = thingMaterial(this.uniforms);
+    this.insideFacts = new Map();
     this.propMat = P.propMaterial(this.uniforms); this.propMat.userData.keep = true;
     this.propMat2 = P.propMaterial(this.uniforms, { side: THREE.DoubleSide }); this.propMat2.userData.keep = true;
     this.treeGeo = P.treeGeometry(); this.treeGeo.userData.keep = true;
@@ -440,6 +446,8 @@ export class City {
     this.linkSelMat.color.copy(Pl.tones.accent);
     this.routeMat.color.copy(Pl.route.color); this.routeMat.opacity = Pl.route.i;
     this.painters.forEach((p) => p.fn(Pl));
+    setFileColours(this.fileU, !!Pl.dark);
+    this.batches.forEach((b) => { if (b.thing) thingTheme(b.mesh.geometry, !!Pl.dark); });
     if (this.town && this.town.world.parent && this._townDark !== !!Pl.dark) { this._townDark = !!Pl.dark; this.town.setTheme(this._townDark); }
     this._recolour();
   }
@@ -447,6 +455,17 @@ export class City {
      has sent it down. */
   _towerColour(t, out) {
     const Pl = this.P;
+    if (t.inside) {
+      /* a file: its project's own colour (as its building in the town), grey when copied in or
+         minified; grimy when the project is retired, dusty when paused. A thing keeps its own colours. */
+      if (t.thing) out.setRGB(1, 1, 1);
+      else {
+        out.copy(t.grey ? Pl.tones.statue : Pl.facades[t.facade % Pl.facades.length]);
+        if (t.proj) { const th = TOWN_THEMES[Pl.dark ? 'dark' : 'light']; out.lerp(TMP_C.set(t.proj === 'retired' ? th.dirt : th.dust), t.proj === 'retired' ? 0.4 : 0.3); }
+      }
+      if (t.sinkE > 0.001) out.lerp(Pl.tones.dim, Math.min(1, t.sinkE) * 0.7);
+      return out;
+    }
     if (t.facade != null && t.tone !== 'dim' && Pl.facades && Pl.facades.length) {
       out.copy(Pl.facades[t.facade % Pl.facades.length]);
       if (t.mix) out.lerp(Pl.tones.body, t.mix);                  /* a file: a lighter shade of its project's colour */
@@ -496,11 +515,33 @@ export class City {
   townNotes(key) { return this.town ? this.town.notes(key) : []; }
   /* The key: its sections and items with how many projects have each, a picture of each, and pointing
      at the projects that have one. */
-  keyData() { return this.town ? this.town.keyData() : null; }
-  keyPicture(key) { return this.town ? this.town.keyPicture(key, this.bot3) : ''; }
-  keyHintAt(names) { this.keyHint = new Set(names || []); }
-  /* Go to the next project that has this, or do what the item does (the road: the whole town). */
+  keyData() {
+    if (this.level.kind !== 'estate') return this.insideKey_ || null;
+    return this.town ? this.town.keyData() : null;
+  }
+  keyPicture(key) {
+    if (this.level.kind !== 'estate') {
+      const it = this._insideKeyItem(key);
+      return it ? insidePicture(it, { dark: !!this.P.dark, fi: facadeOf(this.level.repo) }) : '';
+    }
+    return this.town ? this.town.keyPicture(key, this.bot3) : '';
+  }
+  _insideKeyItem(key) { for (const s of this.insideKey_ || []) for (const it of s.items) if (it.key === key) return it; return null; }
+  keyHintAt(names) {
+    this.keyHint = new Set(names || []);
+    if (this.level.kind === 'estate') return;
+    /* inside: the files that have it light up, as pointing at them does */
+    this.towers.forEach((t) => { if (t.inside && t !== this.selected && !(this.hover && this.hover.tower === t)) t.litTarget = this.keyHint.has(t.item.path) ? 1 : 0; });
+  }
+  /* Go to the next project that has this, or do what the item does (the road: the whole town).
+     Inside a project, the next file that has it. */
   keyGo(item, n) {
+    if (this.level.kind !== 'estate') {
+      if (!item.plots || !item.plots.length) return null;
+      const path = item.plots[n % item.plots.length], t = this.towers.find((x) => x.inside && x.item.path === path);
+      if (t) { this._selectFile(t.item, t); this._flyToFile(t); }
+      return path;
+    }
     if (!this.town) return null;
     if (item.plots && item.plots.length) { const name = item.plots[n % item.plots.length]; this.select(name); return name; }
     if (item.act === 'home') { this.clearSelection(); this.resetView(); }
@@ -508,7 +549,15 @@ export class City {
     else if (item.act === 'bot' && this.bot3) { this.clearSelection(); this.userMoved = true; this._flyTo(this.bot3.position.clone(), 70, 2200); }
     return null;
   }
-  enterProject(key, files, name) {
+  /* the reader's facts for a project arrive (a read finished): looking inside it, build it again with them */
+  setInsideFacts(key, facts) {
+    const was = this.insideFacts.get(key);
+    if (!facts || !facts.facts || (was && was.facts === facts.facts)) return;
+    this.insideFacts.set(key, facts);
+    if (this.level.kind !== 'estate' && this.level.repo === key) this._build();
+  }
+  enterProject(key, files, name, facts) {
+    this.insideFacts.set(key, facts || null);
     this.files.set(key, files || []);
     this.roots.set(key, toTree(files || []));
     this.sigs.set(key, signatureOf(key, files || []));
@@ -1174,23 +1223,35 @@ export class City {
   /* ---- inside a project: folders are blocks, files are buildings ---- */
   _plateFor(n) { return clamp(Math.sqrt(Math.max(1, n)) * 5.4, 72, 240); }
 
-  _layoutSubtree(node, poly, out, depth = 0) {
+  _layoutSubtree(node, poly, out, depth = 0, lots = null) {
     const items = [];
     node.dirs.forEach((dd) => items.push({ kind: 'dir', node: dd, value: dd.value }));
     node.files.forEach((f) => items.push({ kind: 'file', file: f, value: f.value }));
     if (!items.length) return;
     items.sort((a, b) => b.value - a.value);
-    const PL = this.plate;
+    const PL = this.plate, side = Math.sqrt(polyArea(poly));      /* a small folder's gaps are small too, so its files keep their room */
     layoutPoly(poly, items, (it, plot) => {
-      if (it.kind === 'dir') this._layoutSubtree(it.node, plot, out, depth + 1);
+      if (it.kind === 'dir') { if (lots) lots.push({ poly: plot, depth, name: it.node.name }); this._layoutSubtree(it.node, plot, out, depth + 1, lots); }   /* a lot for each folder inside */
       else out.push({ file: it.file, site: plotToSite(plot) });
-    }, { pad: depth === 0 ? PL * 0.010 : PL * 0.005, leafPad: PL * 0.004, jitter: 0.55 });
+    }, { pad: Math.min(depth === 0 ? PL * 0.010 : PL * 0.005, side * 0.02), leafPad: Math.min(PL * 0.004, side * 0.012), jitter: 0.55 });
+  }
+  /* What the reader found for this project, for its files' notes */
+  _insideCtx(repo) {
+    const x = this.insideFacts.get(repo) || null, r = x && x.facts, d = r && r.deep, it = this.byKey && this.byKey.get(repo);
+    const level = r && r.read ? r.read.level : 'list';
+    return { lines: d && d.lines, dates: d && d.dates, datesBefore: d && d.datesBefore, now: Date.now() / 1000,
+      read: !!d && level !== 'list', partial: level === 'partial', unread: x && x.unread, vendored: x && x.vendored,
+      /* kept: facts this browser kept from an earlier visit, not checked against GitHub this time; stale when GitHub says it was pushed to since */
+      readOn: r && r.read && r.read.readAt, kept: !!(x && x.kept),
+      stale: !!(x && x.kept && x.pushedAt && r && r.read && r.read.readAt && Date.parse(x.pushedAt) > Date.parse(r.read.readAt)),
+      retired: !!(it && it.retired) || (r && r.status === 'retired'), paused: !!(it && it.paused) || (r && r.status === 'paused') };
   }
 
   _buildInside() {
     const lv = this.level, root = this.roots.get(lv.repo);
     this.trees_ = [];
     this._propFiles = 0;
+    this.insideKey_ = null;
     if (!root) return;
     const node = lv.kind === 'repo' ? root : descend(root, lv.path);
     if (!node) return;
@@ -1203,12 +1264,12 @@ export class City {
     this._setPlate(PL);
     const town = blobPolygon(PL * 0.47, 22, 0.14, 0x6D44E0);
     seedPlan(0x2B6D44E0);
-    const sig = this.sigs.get(lv.repo) || { verticality: 1, slender: 0.9, twist: 0, shade: 0 };
+    const ctx = this._insideCtx(lv.repo);
     const now = performance.now();
     let order = 0;
     layoutPoly(town, items, (it, plot) => {
-      const cells = [];
-      if (it.kind === 'dir') this._layoutSubtree(it.node, plot, cells);
+      const cells = [], lots = [];
+      if (it.kind === 'dir') this._layoutSubtree(it.node, plot, cells, 0, lots);
       else layoutPoly(plot, it.files.map((f) => ({ file: f, value: f.value })),
         (x, fp) => cells.push({ file: x.file, site: plotToSite(fp) }), { pad: PL * 0.010, leafPad: PL * 0.006, jitter: 0.55 });
       if (!cells.length) return;
@@ -1216,68 +1277,85 @@ export class City {
       const path = (lv.kind === 'repo' ? '' : lv.path + '/') + it.name;
       const d = {
         key: path, label: it.kind === 'dir' ? it.name + '/' : it.name,
-        sub: (it.kind === 'dir' ? it.node.count : it.files.length) + ' files',
+        sub: ((n) => n + (n === 1 ? ' file' : ' files'))(it.kind === 'dir' ? it.node.count : it.files.length),
         loose: it.kind !== 'dir', plot, cx: c[0], cz: c[1],
         radius: Math.max(inradiusAt(plot, c), Math.sqrt(polyArea(plot)) * 0.42),
         target: it.kind === 'dir' ? { kind: 'dir', repo: lv.repo, path } : null,
-        towers: [], lots: [], count: cells.length,
+        towers: [], lots, count: cells.length,
         t0: REDUCED.matches ? now - 9999 : now + order++ * 90
       };
       this.districts.push(d);
-      this._addFiles(d, cells, sig);
+      this._addFiles(d, cells, ctx);
       this._dirLabel(d);
     }, { pad: PL * 0.020, leafPad: PL * 0.014, jitter: 0.42 });
     this._rankLabels();
+    const files = this.towers.filter((t) => t.inside).map((t) => ({ key: t.item.path, F: t.F }));
+    this.insideKey_ = insideKey(files);
   }
 
-  _addFiles(d, cells, sig) {
-    let maxSize = 1;
-    cells.forEach((c) => { maxSize = Math.max(maxSize, c.file.size || 0); });
-    const ranked = cells.slice().sort((a, b) => (a.file.size || 0) - (b.file.size || 0));
-    const pctOf = new Map();
-    ranked.forEach((c, i) => pctOf.set(c, ranked.length > 1 ? i / (ranked.length - 1) : 1));
-    const landmark = ranked[ranked.length - 1];
-    const owner = { repo: this.level.repo };
-    cells.forEach((c) => {
-      const f = c.file, raw = { p: f.path, s: f.size, h: f.sha };
-      const foot = Math.min(13, Math.max(0.4, Math.min(Math.sqrt(c.site.area) * 0.62, c.site.r * 1.9) * (sig.slender || 0.9)));
-      /* the same props as in the town: fonts are columns, SVGs statues, pictures carved stones */
-      if (IS_FONT.test(f.path)) { this._column(raw, c.site, foot, d.t0, owner); return; }
-      if (IS_SVG.test(f.path)) { this._statue({ sha: f.sha, path: f.path }, c.site, d.t0, owner, clamp(foot * 0.8, 1.2, 3)); return; }
-      if (IS_IMG.test(f.path) && (f.size || 0) <= 900000) { this._stone(raw, c.site.x, c.site.z, d.t0, owner, null); return; }
-      const depth = (f.path.match(/\//g) || []).length;
-      const arch = variantFor(f.path, pctOf.get(c), c === landmark, sig, depth);
-      const mag = Math.pow((f.size || 0) / maxSize, 0.38);
-      const h = Math.min((1.4 + mag * MAX_H) * (sig.verticality || 1), foot * 4.5, MAX_H * 1.4);
-      this._place(arch, { type: 'file', item: f, district: d, x: c.site.x, z: c.site.z, w: foot, dd: foot,
-        rot: c.site.angle + (sig.twist || 0) * (unit(f.path, 'tw') - 0.5), h, tone: fileTone(f.path), shade: 1 + (sig.shade || 0) * 0.5,
-        facade: facadeOf(this.level.repo + '/' + (d.label || d.key || '')) + (unit(f.path, 'fv') < 0.18 ? 1 : 0), mix: 0.08 + unit(f.path, 'fm') * 0.42,
-        order: d.towers.length / Math.max(1, cells.length), seed: unit(f.path, 's'), jitter: unit(f.path, 'j') * 200 });
+  _addFiles(d, cells, ctx) {
+    const repo = this.level.repo, fi = facadeOf(repo), proj = ctx.retired ? 'retired' : ctx.paused ? 'paused' : '';
+    const n = Math.max(1, cells.length);
+    cells.forEach((c, k) => {
+      const f = c.file, F = fileFacts(f, ctx);
+      /* its plot: as big as the file (the layout gives bigger files bigger plots) */
+      const foot = Math.min(13, Math.max(0.5, Math.min(Math.sqrt(c.site.area) * 0.62, c.site.r * 1.9)));
+      const base = { type: 'file', inside: true, item: f, F, district: d, x: c.site.x, z: c.site.z, rot: c.site.angle, facade: fi, proj,
+        order: k / n, seed: unit(f.path, 's'), jitter: unit(f.path, 'j') * 200 };
+      if (F.thing) {
+        const T = thingGeometry(F.thing, F.n, fi, proj);
+        if (!T.geo) return;
+        const w = foot * 0.86;
+        this._place('th:' + F.thing + ':' + F.n + ':' + proj, Object.assign(base, { thing: F.thing, w, dd: w, h: Math.min(w * T.aspect, 14) }), () => this._thingGeo(T), { mat: this.thingMat, thing: true });
+        return;
+      }
+      const w = F.todos ? foot * 0.82 : foot, h = F.floors * FLOOR_H;
+      const t = this._place('in:' + F.shape, Object.assign(base, { grey: F.vendored || F.mini, w, dd: w, h,
+        attrs: { aW: w, aFloors: F.floors, aForm: F.form, aState: F.state + (F.todos ? 4 : 0) } }), () => shapeGeometry(F.shape).clone(),   /* +4: it has a door (its cones stand at it) */
+        { mat: this.fileMat, depth: this.fileDepth, extra: ['aW', 'aFloors', 'aForm', 'aState'] });
+      if (F.todos) this._cones(t, Math.min(MAX_CONES, F.todos), fi, proj);
     });
+  }
+  _thingGeo(T) {
+    const g = T.geo.clone();
+    g.userData = { light: T.geo.userData.light, dark: T.geo.userData.dark, isDark: false };
+    thingTheme(g, !!this.P.dark);
+    return g;
+  }
+  /* a traffic cone for each TODO note, in a row at its door (the front, local +z), up to five */
+  _cones(t, k, fi, proj) {
+    const T = thingGeometry('cones', 1, fi, proj); if (!T.geo) return;
+    const s = clamp(t.w * 0.2, 0.32, 0.7), gap = s * 1.15, cs = Math.cos(t.rot), sn = Math.sin(t.rot);
+    for (let i = 0; i < k; i++) {
+      const lx = (i - (k - 1) / 2) * gap, lz = t.w / 2 + s * 0.75;
+      this._place('cone:' + proj, { type: 'cone', of: t, inside: true, thing: 'cones', district: t.district, x: t.x + lx * cs + lz * sn, z: t.z - lx * sn + lz * cs, rot: t.rot,
+        w: s, dd: s, h: s * T.aspect, order: t.order, jitter: t.jitter }, () => this._thingGeo(T), { mat: this.thingMat, thing: true, quiet: true });
+    }
   }
 
   /* Put one building into the instanced batch for its form. */
-  _place(arch, t, geoFn) {
-    const b = this._batch(arch, 1, geoFn);
+  _place(arch, t, geoFn, opts) {
+    const b = this._batch(arch, 1, geoFn, opts);
     const i = b.n++;
     b.hs[i] = t.h; b.seeds[i] = t.seed || 0;
+    if (t.attrs) for (const k in t.attrs) { if (b.extra[k]) { b.extra[k][i] = t.attrs[k]; b.mesh.geometry.getAttribute(k).needsUpdate = true; } }
     Object.assign(t, { batch: b, i, lit: 0, litTarget: 0, lift: 0, liftTarget: 0, sink: 0, sinkTarget: 0, sinkE: 0, curH: 0.03 });
     if (!b.toneBatch) b.mesh.setColorAt(i, this._towerColour(t, new THREE.Color()));
     b.towers[i] = t;
-    t.district.towers.push(t);
-    this.towers.push(t);
+    if (!(opts && opts.quiet)) { t.district.towers.push(t); this.towers.push(t); }
     b.dirty = true;
     return t;
   }
 
-  _batch(arch, want, geoFn) {
+  _batch(arch, want, geoFn, opts) {
     let b = this.batches.get(arch);
     const need = (b ? b.n : 0) + want;
     if (!b || b.cap < need) {
       const cap = Math.max(need * 2, 32);
       const geo = geoFn ? geoFn() : variantGeometry(arch).clone();
-      const toneBatch = !!geoFn;                         /* ruins are painted props, with no windows and no instance colour */
-      const mesh = new THREE.InstancedMesh(geo, toneBatch ? this.propMat : this.towerMat, cap);
+      const toneBatch = !!geoFn && !opts;                /* ruins are painted props, with no windows and no instance colour */
+      const mesh = new THREE.InstancedMesh(geo, opts ? opts.mat : toneBatch ? this.propMat : this.towerMat, cap);
+      if (opts && opts.depth) mesh.customDepthMaterial = opts.depth;
       mesh.castShadow = true; mesh.receiveShadow = true;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
@@ -1285,12 +1363,15 @@ export class City {
       geo.setAttribute('aLit', new THREE.InstancedBufferAttribute(lit, 1));
       geo.setAttribute('aH', new THREE.InstancedBufferAttribute(hs, 1));
       geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
-      const next = { arch, mesh, cap, lit, hs, seeds, towers: [], n: 0, litAttr: geo.getAttribute('aLit'), dirty: true, toneBatch };
+      const extra = {};
+      ((opts && opts.extra) || []).forEach((k) => { extra[k] = new Float32Array(cap); geo.setAttribute(k, new THREE.InstancedBufferAttribute(extra[k], 1)); });
+      const next = { arch, mesh, cap, lit, hs, seeds, extra, towers: [], n: 0, litAttr: geo.getAttribute('aLit'), dirty: true, toneBatch, thing: !!(opts && opts.thing) };
       if (!toneBatch) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
       if (b) {
         const c = new THREE.Color();
         for (let i = 0; i < b.n; i++) {
           next.hs[i] = b.hs[i]; next.seeds[i] = b.seeds[i]; next.lit[i] = b.lit[i];
+          for (const k in extra) if (b.extra && b.extra[k]) extra[k][i] = b.extra[k][i];
           next.towers[i] = b.towers[i]; b.towers[i].batch = next;
           if (!toneBatch) { b.mesh.getColorAt(i, c); mesh.setColorAt(i, c); }
         }
@@ -1334,7 +1415,10 @@ export class City {
       if (estate) {
         d.lots.forEach((p) => slab(p, SLAB - 0.02, 0.1, 'lot', 1.2, 0.03));
         if (d.plaza) slab(d.plaza.plot, SLAB - 0.02, 0.12, 'lot', 1.2, 0.03);
-      }
+      } else (d.lots || []).forEach((L) => {
+        const top = SLAB + 0.014 * Math.min(5, L.depth + 1), rp = slab(L.poly, top - 0.06, 0.06, 'lot', 0.8, 0.015);
+        if (rp) rp.forEach((q, i) => { const b = rp[(i + 1) % rp.length]; edges.push(q[0], top + 0.004, q[1], b[0], top + 0.004, b[1]); });
+      });
     });
     if (!geos.length) return;
     const merged = mergeGeometries(geos, false);
@@ -1583,9 +1667,25 @@ export class City {
     const c = box.getCenter(new THREE.Vector3()); c.y = 0;
     this._flyTo(c, Math.max(box.getSize(new THREE.Vector3()).length() * 0.5, 30) * 3.2, 2400, true);
   }
-  _selectFile(file) {
+  _selectFile(file, t) {
     const path = file.path || file.p, size = file.size != null ? file.size : file.s;
-    this.h.onSelect({ type: 'file', repo: this.level.repo, path, name: path.split('/').pop(), size, sizeText: fmtBytes(size), typeLabel: fileTypeLabel(path) });
+    if (t) { this.hoodSel = null; this.focusAt = null; this._setSelected(t); }
+    const F = t && t.F, dir = path.split('/').slice(0, -1).join('/'), here = this.level.kind === 'dir' ? this.level.path : '';
+    this.h.onSelect({ type: 'file', repo: this.level.repo, path, name: path.split('/').pop(), size, sizeText: fmtBytes(size), typeLabel: F ? F.label : fileTypeLabel(path),
+      facts: F ? F.facts : null, notes: F ? F.notes : null, what: F ? (F.thing ? THING[F.thing].name : 'Building') : '', whatSay: F && F.thing ? THING[F.thing].say : '',
+      folder: dir && dir !== here ? dir.split('/').pop() + '/' : '' });
+  }
+  /* from a chosen file in a folder inside this one, straight into its own folder */
+  goFolderOfSelected() {
+    const t = this.selected; if (!t || !t.inside) return;
+    const dir = t.item.path.split('/').slice(0, -1).join('/');
+    if (dir) this.go({ kind: 'dir', repo: this.level.repo, path: dir });
+  }
+  /* see a file clear of its neighbours, from a little above */
+  _flyToFile(t, ms = 2000) {
+    this.userMoved = true;
+    const at = new THREE.Vector3(t.x, BASE + Math.min(t.h, 30) * 0.45, t.z);
+    this._flyTo(at, this._clearView(at, Math.max(16, t.h * 1.6 + t.w * 2.4 + 8)), ms, false, DOWN_DIR);
   }
   clearSelection() { this._setSelected(null); this.hoodSel = null; this.focusAt = null; this.hoodHint = new Set(); if (!this.tour) this.tourRing = false; this.h.onSelect(null); }
   _setSelected(t) {
@@ -1777,7 +1877,28 @@ export class City {
   }
 
   /* ================= tours: the town's collections, one by one ================= */
+  /* Inside a project each tour visits files, and each stop gives the file's own notes (inside.js). */
+  _insideCollections() {
+    const out = { recent: [], todo: [], tall: [], quiet: [], pictures: [], tests: [], starts: [] };
+    const say = (t, re) => (t.F.notes.find((x) => re.test(x)) || '');
+    this.towers.forEach((t) => {
+      if (!t.inside) return;
+      const F = t.F, it = { pos: new THREE.Vector3(t.x, BASE + t.h * 0.5, t.z), title: t.item.name, file: t, size: Math.max(6, t.h, t.w * 2) };
+      if (F.state === 1) out.recent.push({ ...it, kindLabel: 'Changed in the last week', text: say(t, /^(Lilac|Changed in the last week|A lilac roof)/) + '.' });
+      if (F.todos) out.todo.push({ ...it, kindLabel: F.todos === 1 ? 'One TODO mark' : F.todos + ' TODO marks', text: say(t, /traffic cone/) + '.' });
+      if (!F.thing) out.tall.push({ ...it, kindLabel: F.floors === 1 ? 'One floor' : F.floors + ' floors', text: say(t, /^\d[\d,]* floors?:/) + '.' });
+      if (F.state >= 2) out.quiet.push({ ...it, kindLabel: 'Quiet for a year', text: say(t, /over a year/) + '.' });
+      if (F.thing === 'easel') out.pictures.push({ ...it, kindLabel: 'A picture', text: F.notes[0] + '.' });
+      if (F.shape === 'test') out.tests.push({ ...it, kindLabel: 'A test', text: F.notes.slice(0, 1).concat(say(t, /^Eight-sided/)).join('. ') + '.' });
+      if (F.shape === 'entry') out.starts.push({ ...it, kindLabel: 'Named like a starting point', text: say(t, /^Round, with a dome/) + '.' });
+    });
+    out.tall.sort((a, b) => b.file.F.floors - a.file.F.floors || b.file.item.size - a.file.item.size);
+    out.tall = out.tall.filter((x) => x.file.F.floors > 1).slice(0, 12);
+    out.todo.sort((a, b) => b.file.F.todos - a.file.F.todos);
+    return out;
+  }
   collections() {
+    if (this.level.kind !== 'estate') return this._insideCollections();
     if (this.town && this.level.kind === 'estate') return this._townCollections();
     const out = { statues: [], stones: [], columns: [], gardens: [], demos: [], ruins: [], sites: [], cranes: [], clouds: [] };
     const seen = new Set();
@@ -1832,6 +1953,7 @@ export class City {
     return { repo: t.repo, district: t.district ? t.district.label : '', retired: !!t.retired, notes: this.town.notes(key) };
   }
   tourCounts() {
+    if (this.level.kind !== 'estate') { const c = this._insideCollections(), out = {}; Object.keys(c).forEach((k) => { out[k] = c[k].length; }); return out; }
     if (this.town && this.level.kind === 'estate') {
       const c = this._townCollections(), out = { line: this.cable ? (this.cable.stops || this.cable.stopU.length) : 0 };
       Object.keys(c).forEach((k) => { out[k] = c[k].length; });
@@ -1843,7 +1965,14 @@ export class City {
   }
   startTour(kind) {
     this.stopTour(true);
-    if (this.level.kind !== 'estate') return false;
+    if (this.level.kind !== 'estate') {
+      const list = this._insideCollections()[kind] || [];
+      if (!list.length) return false;
+      /* the tallest and the most to do come in that order; the rest as a path from the nearest */
+      this.tour = { kind, list: kind === 'tall' || kind === 'todo' ? list : this._pathFrom(list), i: -1, t0: 0, paused: false };
+      this.tourStep(1);
+      return true;
+    }
     if (kind === 'line') {
       if (!this.cable) return false;
       this.clearSelection();
@@ -1856,7 +1985,12 @@ export class City {
     let list = kind === 'sculptures' ? c.statues.concat(c.stones) : (c[kind] || []);
     if (!list.length) return false;
     if (this.town) { list.sort((a, b) => this.towers.indexOf(a.main) - this.towers.indexOf(b.main)); this.tour = { kind, list, i: -1, t0: 0, paused: false }; this.tourStep(1); return true; }
-    /* a path, not a jumble: start nearest the view and always go on to the nearest next one */
+    this.tour = { kind, list: this._pathFrom(list), i: -1, t0: 0, paused: false };
+    this.tourStep(1);
+    return true;
+  }
+  /* a path, not a jumble: start nearest the view and always go on to the nearest next one */
+  _pathFrom(list) {
     const tg = this.controls.target, path = [];
     let here = new THREE.Vector3(tg.x, 0, tg.z);
     list = list.slice();
@@ -1865,9 +1999,7 @@ export class City {
       list.forEach((it, i) => { const d = Math.hypot(it.pos.x - here.x, it.pos.z - here.z); if (d < bd) { bd = d; bi = i; } });
       const it = list.splice(bi, 1)[0]; path.push(it); here = it.pos;
     }
-    this.tour = { kind, list: path, i: -1, t0: 0, paused: false };
-    this.tourStep(1);
-    return true;
+    return path;
   }
   tourStep(d) {
     const T = this.tour;
@@ -1876,6 +2008,12 @@ export class City {
     T.t0 = performance.now();
     const it = T.list[T.i];
     this.userMoved = true;
+    if (it.file) {                       /* inside a project every stop is a file: choose it, as clicking it does */
+      this._selectFile(it.file.item, it.file);
+      this._flyToFile(it.file, 2200);
+      this._tourNotify();
+      return;
+    }
     if (this.town && it.main) {          /* in the town every stop is a project: select it and see it clear of its neighbours */
       this._setSelected(it.main); this.focusAt = null; this.hoodHint = new Set();
       this.h.onSelect({ type: 'project', key: it.main.item.key });
@@ -1947,6 +2085,11 @@ export class City {
       if (((r.kindLabel || '') + ' ' + r.title + ' ' + (r.text || '')).toLowerCase().indexOf(q) >= 0) out.push(r);
     });
     this.towers.forEach((t) => {
+      if (t.inside) {
+        const p = t.item.path, inPath = p.toLowerCase().indexOf(q) >= 0, note = inPath ? '' : (t.F.notes.find((x) => x.toLowerCase().indexOf(q) >= 0) || '');
+        if (inPath || note) out.push({ kindLabel: t.F.label, title: t.item.name, text: note ? note : p, tower: t, file: t });
+        return;
+      }
       if (t.type === 'file' && t.file && t.file.p.toLowerCase().indexOf(q) >= 0)
         out.push({ kindLabel: fileTypeLabel(t.file.p) + ' file', title: t.file.p.split('/').pop(), text: t.item.name + ': ' + t.file.p, tower: t, main: t.main });
     });
@@ -1956,6 +2099,7 @@ export class City {
     if (!r) return;
     this.stopTour(true);
     if (r.town && r.main) { this.select(r.main.item.key); return; }
+    if (r.file) { this._selectFile(r.file.item, r.file); this._flyToFile(r.file); return; }
     const pos = new THREE.Vector3();
     if (r.tower) pos.set(r.tower.x, BASE + r.tower.h * 0.5, r.tower.z);
     else if (r.at) pos.copy(r.at);
@@ -2218,8 +2362,8 @@ export class City {
     }
     if (!t) return null;
     if (this.level.kind === 'estate') return this.select((t.main || t).item.key);
-    if (t.district.target) return this.go(t.district.target);
-    return this._selectFile(t.item);
+    if (t.district.target && !t.inside) return this.go(t.district.target);
+    return this._selectFile(t.item, t);
   }
   _setHover(h) {
     const prev = this.hover;
@@ -2248,7 +2392,8 @@ export class City {
     else if (ref) { kind = ref.kindLabel || ''; title = ref.title || ''; text = ref.text || ''; }
     else if (file) { kind = fileTypeLabel(file.file.p) + ' file · ' + fmtBytes(file.file.s); title = t.item.name; text = file.file.p; }
     else if (t && t.type === 'project') { kind = t.item.retired ? 'Retired: no longer in use' : (t.item.kindLabel || 'Project') + (t.item.demo ? ' · demo to try' : ''); title = t.item.name; text = t.item.tagline || ''; }
-    else if (t) { kind = fileTypeLabel(t.item.path) + ' · ' + fmtBytes(t.item.size); title = t.item.name; text = t.district.target ? 'In ' + t.district.label + ' Select to go into the folder.' : t.item.path; }
+    else if (t && t.F) { kind = t.F.label + ' · ' + fmtBytes(t.item.size); title = t.item.name; text = t.F.notes[0] + '. Choose it to see why it looks like this.'; }
+    else if (t) { kind = fileTypeLabel(t.item.path) + ' · ' + fmtBytes(t.item.size); title = t.item.name; text = t.item.path; }
     this.tip.textContent = '';
     const em = document.createElement('em'), b = document.createElement('b'), p = document.createElement('span');
     em.textContent = kind; b.textContent = title; p.textContent = text;
@@ -2291,7 +2436,8 @@ export class City {
     }
     let batch = null;
     this.batches.forEach((b) => { if (b.mesh === hit.object) batch = b; });
-    const t = batch && batch.towers[hit.instanceId];
+    let t = batch && batch.towers[hit.instanceId];
+    if (t && t.of) t = t.of;
     if (!t || t.sinkTarget) { this._setHover(null); return; }
     this._setHover(t.main ? { tower: t.main, file: t } : { tower: t });
   }
@@ -2351,6 +2497,7 @@ export class City {
       for (let i = 0; i < b.n; i++) {
         const t = b.towers[i];
         if (!t) continue;
+        if (t.of) { t.sinkTarget = t.of.sinkTarget; t.sinkAt = t.of.sinkAt; t.litTarget = t.of.litTarget; }
         /* the cap eases to violet and back, about 0.6 s; the building lifts 5% under the pointer */
         const nl = t.lit + (t.litTarget - t.lit) * kLit;
         if (Math.abs(nl - t.lit) > 0.0005) { t.lit = nl; lit = true; } else if (t.lit !== t.litTarget && Math.abs(t.lit - t.litTarget) < 0.001) { t.lit = t.litTarget; lit = true; }

@@ -421,3 +421,9 @@ li.is-failed .hwc-rd-st { color: var(--bad); }
   .hwc-stage.has-panel .hwc-topwrap,
   .hwc-stage.has-panel .hwc-find { display: none; }
 }
+@media (max-width: 760px) {
+  /* inside a project on a phone: the title card has its Back button, so the Projects list (also linked
+     under the stage) steps aside for the search; on a tour the tour card has the lower part to itself */
+  .hwc-stage.is-inside .hwc-listbtn { display: none; }
+  .hwc-stage.touring .hwc-panel { display: none; }
+}

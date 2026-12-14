@@ -41,7 +41,7 @@
   var CFG = GH.config || window.HW_CONFIG || {};
   var ACCOUNT = GH.account;
   var RAW = 'https://raw.githubusercontent.com';
-  var FACTS_VERSION = 1;
+  var FACTS_VERSION = 2;   /* 2 (2026-12-14): each text file's lines and TODOs, for the inside of a project */
   var DAY = 86400;
   var hasOwn = Object.prototype.hasOwnProperty;
 
@@ -94,6 +94,8 @@
   ].map(function (k) { return [k[0], new Set(k[1])]; });
   var SECRETISH = /(^|\/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|p12|pfx|keystore)|id_(rsa|ed25519|ecdsa)[^/]*|[^/]*credentials[^/]*\.json|[^/]*secrets?\.(json|ya?ml|txt|env))$/i;
   var VENDORED = /(^|\/)(node_modules|vendor|vendors|third_party|dist|build|\.next|\.svelte-kit|bower_components|lib\/three|libs?)(\/|$)|\.min\.(js|css)$|(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|composer\.lock)$/i;
+  /* copied in or built: VENDORED, except that src/lib is a project's own code (SvelteKit keeps it there) */
+  function isVendored(p) { return VENDORED.test(String(p || '').replace(/(^|\/)src\/lib(\/|$)/i, '$1src/own$2')); }
   var TESTFILE = /(^|\/)(tests?|__tests__|spec|specs|e2e|cypress)(\/|$)|\.(test|spec)\.[a-z]+$/i;
   var READ_NAMES = new Set(['Dockerfile', 'Makefile', 'LICENSE', 'Procfile']);
   var BIG = 8 * 1024 * 1024;
@@ -260,11 +262,12 @@
     var c = new Counter(), tables = new Set(), routes = new Set(), hosts = new Counter(), otherHosts = new Set();
     var loc = new Counter(), longest = [], readme = null, pkg = null, licence = null;
     var aframe = 0, manifests = [], deps = new Set();
+    var perFile = {};     /* each text file read: [lines, TODOs, 1 if minified]; counts only, never its text */
     files.forEach(function (f) { f.loc = 0; f.counted = false; });
     for (var i = 0; i < files.length; i++) {
       var f = files[i], p = f.p, base = baseOf(p);
       var t = texts.get(f.sha);
-      var mk = VENDORED.test(p) ? null : manifestKind(p);
+      var mk = isVendored(p) ? null : manifestKind(p);
       if (mk) manifests.push(p);
       if (mk && typeof t === 'string') manifestDeps(mk, p, t).forEach(function (d) { deps.add(d); });
       if (!f.want || typeof t !== 'string' || nulHead(t)) continue;
@@ -275,8 +278,10 @@
         var head = Array.from(t.slice(0, 600)).slice(0, 300).join('').toLowerCase();
         licence = head.indexOf('mit license') >= 0 ? 'MIT' : head.indexOf('apache') >= 0 ? 'Apache 2.0' : head.indexOf('gnu general public') >= 0 ? 'GPL' : head.indexOf('bsd') >= 0 ? 'BSD' : 'a licence';
       }
-      var lines = t.split('\n').length, vend = VENDORED.test(p);
-      if (isLang(f.ext) && !vend && !minified(t)) {
+      var lines = t.split('\n').length, vend = isVendored(p), mini = minified(t);
+      /* its own lines, as an editor counts them: a last line break starts no line (the totals keep deep-data.py's count) */
+      perFile[p] = [t.length ? lines - (t.charCodeAt(t.length - 1) === 10 ? 1 : 0) : 0, vend ? 0 : count(RX.todo, t), mini ? 1 : 0];
+      if (isLang(f.ext) && !vend && !mini) {
         f.loc = lines; f.counted = true; loc.add(LANG_OF[f.ext], lines);
         longest.push([lines, p]);
         c.add('todo', count(RX.todo, t));
@@ -305,7 +310,7 @@
       var p = f.p, top = p.indexOf('/') >= 0 ? p.slice(0, p.indexOf('/')) : '(root)';
       if (!folders.has(top)) folders.set(top, blank());
       var F = folders.get(top); F.files++; F.bytes += f.size; F.exts.add(f.ext || '(none)');
-      var vend = VENDORED.test(p);
+      var vend = isVendored(p);
       if (vend) { F.vendored++; vendored++; }
       if (isLang(f.ext) && !vend) F.langs.add(LANG_OF[f.ext], f.size);
       F.loc += f.loc;
@@ -343,7 +348,8 @@
           langs: F.langs.most(4), kinds: F.kinds.obj(), exts: F.exts.most(5) };
       }).sort(function (a, b) { return b.files - a.files; }),
       firstTs: hist.first,
-      dates: {}
+      dates: {},
+      lines: perFile
     };
     files.forEach(function (f) { deep.dates[f.p] = dates.has(f.p) ? dates.get(f.p) : (hist.complete ? hist.first : null); });
     deep.datesBefore = hist.datesBefore || null;   // signed out, when not every date was read: the unknown ones changed before this
@@ -400,7 +406,7 @@
     var ext = new Counter(), top = new Set(), s = { files: files.length, bytes: 0 };
     var has = { readme: false, tests: false, ci: false, dockerfile: false, env: false, vercel: false, tsconfig: false, swift: false, kotlin: false, monkeyc: false, php: false, rootPkg: false, python: false, code: 0 };
     files.forEach(function (f) {
-      var p = f.p, b = baseOf(p), bl = b.toLowerCase(), vend = VENDORED.test(p);
+      var p = f.p, b = baseOf(p), bl = b.toLowerCase(), vend = isVendored(p);
       s.bytes += f.size; ext.add(f.ext || '(none)');
       if (bl === '.ds_store') ext.add('.DS_Store');
       if (p.indexOf('/') >= 0) top.add(p.slice(0, p.indexOf('/')));
@@ -891,7 +897,7 @@
     var seen = new Set(), out = [];
     files.forEach(function (f) {
       f.want = wantFile(f) && f.size <= BIG;
-      var need = f.want || (!VENDORED.test(f.p) && manifestKind(f.p) && !SECRETISH.test(f.p) && f.size <= BIG);
+      var need = f.want || (!isVendored(f.p) && manifestKind(f.p) && !SECRETISH.test(f.p) && f.size <= BIG);
       if (need && !seen.has(f.sha)) { seen.add(f.sha); out.push(f); }
     });
     return out;
@@ -1219,4 +1225,16 @@
     return entry;
   };
   API.clearCache = function (store) { return (store || defaultStore).clear(); };
+  /* Why the reader did not open a file's text, for the inside of a project: null when it would have.
+     'secret': named like a key or a secrets file, never opened; 'big': over 8 MB; 'kind': not a kind of
+     text it reads (code, web, settings and writing). */
+  /* whether the reader counts a file as copied in or built (its TODO marks are not counted), for the inside */
+  API.vendored = function (path) { return isVendored(path); };
+  API.unread = function (path, size) {
+    var p = String(path || ''), b = baseOf(p), ext = extOf(p);
+    if (SECRETISH.test(p)) return 'secret';
+    if (!(TEXT.has(ext) || READ_NAMES.has(b))) return 'kind';
+    if ((size || 0) > BIG) return 'big';
+    return null;
+  };
 })();

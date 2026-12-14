@@ -30,7 +30,7 @@
   var GH = window.HWGH, CFG = window.HW_CONFIG || {};
   if (!GH) return;
   var OWNER = CFG.account || GH.account;
-  var CITY_URL = 'assets/city/hwc-city.js?v=18';
+  var CITY_URL = 'assets/city/hwc-city.js?v=19';
 
   /* ---------------- small helpers ---------------- */
   var own = function (o, k) { return o != null && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); };
@@ -269,6 +269,8 @@
       .then(function (res) {
         if (facts.job !== job) return facts.p;
         facts.data = res; facts.sig = factsSig(res); facts.ctl = null;
+        /* looking inside a project while it was read: its files now show what was found */
+        if (city && city.level && city.level.kind !== 'estate' && city.setInsideFacts) city.setInsideFacts(city.level.repo, { facts: factsOf(city.level.repo), unread: F.unread, vendored: F.vendored, kept: false });
         return res;
       }, function (e) {
         if (facts.job === job) { facts.p = null; facts.err = e; facts.ctl = null; readScreen(); }
@@ -722,15 +724,26 @@
   };
 
   /* ---------------- the stage's parts ---------------- */
+  /* what the reader found for one project: the full read if there is one, else what this browser kept */
+  function factsOf(name) {
+    var pick = function (res) { return res && res.repos ? res.repos.filter(function (r) { return r.name === name; })[0] || null : null; };
+    return pick(facts.data) || pick(facts.preview);
+  }
+  /* whether this visit's read has the project (its head checked against GitHub), not only what this browser kept */
+  function inRead(name) { return !!(facts.data && facts.data.repos && facts.data.repos.some(function (r) { return r.name === name; })); }
   function cityInside(name) {
     var info = byName(name); if (!info || !city || busy) return;
     busy = true;
     if (!slideOn) boot('Opening ' + info.name, 'Reading the list of files', true);
-    track('files', GH.tree(info.repo.name)).then(function (t) {
+    /* what the reader found for it: from this visit's read, else what this browser kept (no requests) */
+    var F = window.HWCityFacts, known = factsOf(info.repo.name), kept = !inRead(info.repo.name);
+    var factsP = known || !F || !F.repo ? Promise.resolve(known) : F.repo(info.repo.name, { cacheOnly: true }).catch(function () { return null; });
+    Promise.all([track('files', GH.tree(info.repo.name)), factsP]).then(function (got) {
+      var t = got[0];
       busy = false; boot('', '', false);
       var files = filesOf(t);
       if (!files.length) { toast('This project has no files to show yet.'); return; }
-      city.enterProject(info.repo.name, files, info.name);
+      city.enterProject(info.repo.name, files, info.name, { facts: got[1], unread: F && F.unread, vendored: F && F.vendored, kept: kept, pushedAt: info.repo.pushed_at });
       if (!slideOn) play('found');
     }).catch(function (e) {
       busy = false; boot('', '', false);
@@ -757,11 +770,12 @@
   function cityKey(level) {
     var el = $('#hwc-key'); if (!el || !mod) return;
     var was = $('details', el), open = was ? was.open : keyOpen;     /* folded at first: it is long, and the City is the point */
-    if (level.kind === 'estate') {
-      var sig = city && city.town ? city.town.sig : '';
+    var inside = level.kind !== 'estate';
+    if (!inside || (city && city.keyData && city.keyData())) {
+      var sig = inside ? 'in:' + level.repo + '/' + (level.path || '') : city && city.town ? city.town.sig : '';
       if (was && el.classList.contains('is-town') && tk.sig === sig && (tk.data || !sig)) return;   /* already drawn for this town */
       var data = city && city.keyData ? city.keyData() : null;
-      tk.sig = sig; tk.data = data; tk.byKey = Object.create(null); tk.at = Object.create(null);
+      tk.sig = sig; tk.data = data; tk.byKey = Object.create(null); tk.at = Object.create(null); tk.inside = inside;
       el.classList.add('is-town');
       if (!data) {
         el.innerHTML = '<details' + (open ? ' open' : '') + '><summary>' + I('key') + 'Key: what you are looking at</summary><p class="hwc-tk-wait">The key fills in once the town is built.</p></details>';
@@ -771,19 +785,17 @@
       data.forEach(function (sec) { sec.items.forEach(function (it) { tk.byKey[it.key] = it; if (it.plots && !it.plots.length) missing++; }); });
       el.innerHTML = '<details' + (open ? ' open' : '') + '><summary>' + I('key') + 'Key: what you are looking at</summary>' +
         '<div class="hwc-tk"><div class="hwc-tk-head"><b>Every object stands for something</b>' +
-          '<p>Nothing is there for decoration. The number says how many projects have it; choose one to go to them in turn.</p>' +
-          '<input id="hwc-tk-q" type="search" autocomplete="off" spellcheck="false" placeholder="Find a part, a language, a tool" aria-label="Find in the key" value="' + esc(tk.q) + '">' +
+          '<p>Nothing is there for decoration. The number says how many ' + (inside ? 'files here have' : 'projects have') + ' it; choose one to go to them in turn.</p>' +
+          '<input id="hwc-tk-q" type="search" autocomplete="off" spellcheck="false" placeholder="' + (inside ? 'Find a shape, a language, a thing' : 'Find a part, a language, a tool') + '" aria-label="Find in the key" value="' + esc(tk.q) + '">' +
           '<div class="hwc-tk-tabs" role="group" aria-label="Sections of the key">' + data.map(function (sec) { return '<button type="button" data-hwc="tk-tab" data-sec="' + esc(sec.id) + '">' + esc(TK_TAB[sec.id] || sec.title) + '</button>'; }).join('') + '</div></div>' +
         '<div class="hwc-tk-list" id="hwc-tk-list"></div>' +
         '<div class="hwc-tk-foot">' + (missing ? '<button type="button" class="hwc-text" data-hwc="tk-all" data-n="' + missing + '"></button>' : '') +
-          '<small>Some 3D models by ithappy studios.</small></div></div></details>';
+          (inside ? '' : '<small>Some 3D models by ithappy studios.</small>') + '</div></div></details>';
       tkList();
       return;
     }
     el.classList.remove('is-town'); tk.sig = '';
-    var rows = mod.KEY.map(function (k) { return '<li>' + glyph(k.arch) + '<span><b>' + esc(k.label) + '</b></span></li>'; }).join('') +
-        '<li class="hwc-keynote"><span>Each building is one file. Taller buildings are bigger files. Blocks are folders. Fonts are columns, SVG pictures are statues and pictures are carved stones.</span></li>';
-    el.innerHTML = '<details' + (open ? ' open' : '') + '><summary>' + I('key') + 'Key: what you are looking at</summary><ul>' + rows + '</ul></details>';
+    el.innerHTML = '<details' + (open ? ' open' : '') + '><summary>' + I('key') + 'Key: what you are looking at</summary><p class="hwc-tk-wait">There are no files here to explain.</p></details>';
   }
   function tkList() {
     var list = $('#hwc-tk-list'); if (!list || !tk.data) return;
@@ -793,15 +805,17 @@
       if (!items.length) return '';
       return '<section data-sec="' + esc(sec.id) + '"><h4>' + esc(sec.title) + '</h4><p class="hwc-tk-intro">' + esc(sec.intro || '') + '</p>' + items.map(function (it) {
         var none = it.plots && !it.plots.length, n = it.plots ? it.plots.length : 0;
-        var pic = it.glyph && mod.townGlyph ? '<span class="hwc-tk-pic is-glyph">' + mod.townGlyph(it.glyph, 30) + '</span>'
+        var pic = it.svgRaw ? '<span class="hwc-tk-pic">' + it.svgRaw + '</span>'     /* the City's own drawing, never data */
+          : it.glyph && mod.townGlyph ? '<span class="hwc-tk-pic is-glyph">' + mod.townGlyph(it.glyph, 30) + '</span>'
           : it.svg && mod.TOWN_SVG && mod.TOWN_SVG[it.svg] ? '<span class="hwc-tk-pic">' + mod.TOWN_SVG[it.svg] + '</span>'
           : '<span class="hwc-tk-pic" data-pic="' + esc(it.key) + '"></span>';
         return '<button type="button" class="hwc-tk-item' + (none ? ' is-none' : '') + '" data-hwc="tk-item" data-key="' + esc(it.key) + '"' + (none ? ' disabled' : '') + '>' + pic +
           '<span class="hwc-tk-text"><b>' + esc(it.name) + '</b><span>' + esc(it.means) + '</span><em class="hwc-tk-where"></em></span>' +
-          (n ? '<span class="hwc-tk-n" title="' + plural(n, 'project has it', 'projects have it') + '">' + n + '</span>' : none ? '<span class="hwc-tk-n is-zero">none yet</span>' : '') + '</button>';
+          (n ? '<span class="hwc-tk-n" title="' + (tk.inside ? plural(n, 'file has it', 'files have it') : plural(n, 'project has it', 'projects have it')) + '">' + n + '</span>' : none ? '<span class="hwc-tk-n is-zero">' + (tk.inside ? 'none here' : 'none yet') + '</span>' : '') + '</button>';
       }).join('') + '</section>';
     }).join('') || '<p class="hwc-tk-wait">Nothing in the key matches that.</p>';
-    var all = $('[data-hwc="tk-all"]'); if (all) all.textContent = tk.all ? 'Show only what the town has' : 'Also show the ' + all.getAttribute('data-n') + ' that no project has yet';
+    var all = $('[data-hwc="tk-all"]'); if (all) all.textContent = tk.inside ? (tk.all ? 'Show only what is here' : 'Also show the ' + all.getAttribute('data-n') + ' that nothing here has')
+      : tk.all ? 'Show only what the town has' : 'Also show the ' + all.getAttribute('data-n') + ' that no project has yet';
     tkPics();
     tkTabs();
   }
@@ -836,7 +850,7 @@
     btn.classList.add('is-on');
     var name = city.keyGo(it, n), w = $('.hwc-tk-where', btn);
     if (name && w) {
-      var info = byName(name), title = info ? info.name : name, k = it.plots.length;
+      var info = tk.inside ? null : byName(name), title = info ? info.name : tk.inside ? name.split('/').pop() : name, k = it.plots.length;
       w.textContent = k > 1 ? (n % k + 1) + ' of ' + k + ': ' + title + '. Again for the next.' : title;
     }
   }
@@ -851,6 +865,7 @@
   document.addEventListener('scroll', function (e) { if (e.target && e.target.id === 'hwc-tk-list') tkTabs(); }, true);
   function cityLevel(crumbs, summary, level) {
     lastLevel = level;
+    var stg = $('#hwc-stage'); if (stg) stg.classList.toggle('is-inside', level.kind !== 'estate');
     var el = $('#hwc-top');
     if (el) {
       el.innerHTML = '<div class="hwc-crumbs">' + crumbs.map(function (c, i) {
@@ -917,7 +932,7 @@
           '<button type="button" class="hwc-text" data-hwc="inside" data-repo="' + esc(info.repo.name) + '">' + I('folder') + 'Look inside</button>' +
           (info.live_url ? '<a class="hwc-text" href="' + esc(info.live_url) + '" target="_blank" rel="noopener noreferrer">' + I('ext') + 'Open the live site</a>' : '') + '</div>' +
           townPart(info.repo.name) +
-          '<p class="hwc-cp-note">Look inside shows each file in the project as a building.</p>';
+          '<p class="hwc-cp-note">Look inside shows each file in the project as a building, or as a part from the town for a picture, a font, data and other kinds of file.</p>';
       }
     } else if (sel && sel.type === 'hood' && /^(stage|lane):/.test(sel.id)) {
       /* a stretch of the road (a stage) or an old lane: the projects that stand there */
@@ -939,9 +954,14 @@
     } else if (sel && sel.type === 'file') {
       var fi = byName(sel.repo);
       var url = fi ? fi.repo.html_url + '/blob/' + enc(fi.repo.default_branch || 'main') + '/' + sel.path.split('/').map(enc).join('/') : '';
-      html = '<span class="hwc-cat">' + esc(sel.typeLabel) + ' file · ' + esc(sel.sizeText) + '</span><h3 class="hwc-cp-t hwc-cp-file">' + esc(sel.name) + '</h3>' +
+      var capF = function (t) { t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); };
+      html = '<span class="hwc-cat">' + esc(sel.typeLabel) + ' · ' + esc(sel.sizeText) + '</span><h3 class="hwc-cp-t hwc-cp-file">' + esc(sel.name) + '</h3>' +
         '<p class="hwc-cp-s hwc-cp-path">' + esc(sel.path) + '</p>' +
-        (url ? '<div class="hwc-cp-act"><a class="hwc-primary" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Open the file on GitHub' + I('ext') + '</a></div>' : '');
+        (url ? '<div class="hwc-cp-act"><a class="hwc-primary" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Open the file on GitHub' + I('ext') + '</a>' +
+          (sel.folder ? '<button type="button" class="hwc-text" data-hwc="infolder">Go into ' + esc(sel.folder) + '</button>' : '') + '</div>' : '') +
+        (sel.facts && sel.facts.length ? '<dl class="hwc-cp-facts">' + sel.facts.map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl>' : '') +
+        (sel.notes && sel.notes.length ? '<details class="hwc-cp-notes"' + (matchMedia('(max-width: 760px)').matches ? '' : ' open') + '><summary>' + esc(sel.what === 'Building' ? 'Its building, and why it looks like this' : 'Why it stands here as ' + (sel.whatSay ? sel.whatSay.charAt(0).toLowerCase() + sel.whatSay.slice(1) : 'it does')) + '</summary><ul>' +
+          sel.notes.map(function (t) { return '<li>' + esc(capF(t)) + '</li>'; }).join('') + '</ul></details>' : '');
     }
     var stage = $('#hwc-stage');
     if (stage) {
@@ -1014,7 +1034,17 @@
     { id: 'quiet', label: 'Quiet for a year', text: 'Projects still in use that nobody has changed for over a year' },
     { id: 'ruins', label: 'Down the old lanes', text: 'Retired projects, each down an old lane' }
   ];
-  function tourList() { return city && city.town && city.level && city.level.kind === 'estate' ? TOWN_TOURS : TOURS; }
+  /* Inside a project each tour visits files, and each stop says why that file looks as it does. */
+  var INSIDE_TOURS = [
+    { id: 'recent', label: 'Changed in the last week', text: 'Each building with lilac windows, or a lilac roof on writing: changed in the last seven days' },
+    { id: 'todo', label: 'Things to do', text: 'Each file with traffic cones: TODO, FIXME, HACK or XXX in its text, the most first' },
+    { id: 'tall', label: 'The tallest files', text: 'The files with the most floors: a floor for every 100 lines' },
+    { id: 'starts', label: 'Where it starts', text: 'Each round building with a dome: a file named like a starting point (index, main, app, server and others like them)' },
+    { id: 'tests', label: 'Tests', text: 'Each eight-sided building: a test' },
+    { id: 'pictures', label: 'Pictures', text: 'Each easel: a picture or an icon' },
+    { id: 'quiet', label: 'Quiet for a year', text: 'Each building with shutters, boarded up in a retired project (a faded or bare roof on writing): nobody has changed it for over a year' }
+  ];
+  function tourList() { return city && city.level && city.level.kind !== 'estate' ? INSIDE_TOURS : city && city.town ? TOWN_TOURS : TOURS; }
   function toursMenu(open) {
     var m = $('#hwc-tours'), b = $('[data-hwc="tours"]');
     if (!m || !city) return;
@@ -1035,7 +1065,7 @@
     if (stage) stage.classList.toggle('touring', !!st);
     if (!el) return;
     if (!st) { el.hidden = true; el.innerHTML = ''; return; }
-    var t = TOWN_TOURS.concat(TOURS).filter(function (x) { return x.id === st.kind; })[0] || { label: 'Tour' };
+    var t = tourList().concat(TOWN_TOURS, TOURS).filter(function (x) { return x.id === st.kind; })[0] || { label: 'Tour' };
     el.innerHTML = '<div class="hwc-tb-k">' + esc(t.label) + (st.ride ? '' : ' · ' + (st.i + 1) + ' of ' + st.n) + '</div>' +
       '<b>' + esc(st.title || '') + '</b>' + (st.kindLabel ? '<span class="hwc-tb-kind">' + esc(st.kindLabel) + '</span>' : '') +
       '<p>' + esc(st.text || '') + '</p><div class="hwc-tb-btns">' +
@@ -1128,6 +1158,7 @@
     else if (a === 'up') city.up();
     else if (a === 'full') cityFull(!document.body.classList.contains('hwc-full'));
     else if (a === 'tours') toursMenu();
+    else if (a === 'infolder') { if (city && city.goFolderOfSelected) city.goFolderOfSelected(); }
     else if (a === 'tour') { toursMenu(false); if (!city.startTour(el.getAttribute('data-tour'))) toast('There is nothing to visit on that tour yet.'); }
     else if (a === 'tnext') city.tourStep(1);
     else if (a === 'tprev') city.tourStep(-1);
