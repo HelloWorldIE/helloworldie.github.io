@@ -1,0 +1,908 @@
+{
+ "_about": "The City kit, made by bin/hw-citykit from buildings/kit/kit-list.json. Load a model by its key: static models are top-level nodes of their file (node: the index among the scene's nodes); rigs are a whole file; a part is one mesh node of a rig, shown on its own (part: its name; parts: every part node of that rig). size: metres at rest. Materials say in extras.hwSoft whether the viewer's SOFT grey is already in the colours (baked) or the viewer skips SOFT for them as it does for the raw model (none).",
+ "made": "2026-12-14 11:40",
+ "files": {
+  "rig-cashier.glb": 285484,
+  "rig-creative.glb": 565776,
+  "rig-gentleman.glb": 256992,
+  "rig-guard.glb": 187036,
+  "rig-tourist.glb": 258544,
+  "rig-woodcutter.glb": 302500,
+  "static.glb": 1527484
+ },
+ "models": {
+  "Indoor_Plants_Free/Primrose_Seedling": {
+   "file": "static.glb",
+   "node": 0,
+   "size": [
+    0.324,
+    0.444,
+    0.324
+   ],
+   "tris": 902,
+   "sourceTris": 908
+  },
+  "Indoor_Plants_Free/Primrose_Seedling_Withered": {
+   "file": "static.glb",
+   "node": 1,
+   "size": [
+    0.324,
+    0.394,
+    0.324
+   ],
+   "tris": 901,
+   "sourceTris": 908
+  },
+  "Indoor_Plants_Free/Primrose_Growing": {
+   "file": "static.glb",
+   "node": 2,
+   "size": [
+    0.353,
+    0.545,
+    0.421
+   ],
+   "tris": 1290,
+   "sourceTris": 1292
+  },
+  "Indoor_Plants_Free/Primrose_Growing_Withered": {
+   "file": "static.glb",
+   "node": 3,
+   "size": [
+    0.334,
+    0.55,
+    0.401
+   ],
+   "tris": 1289,
+   "sourceTris": 1292
+  },
+  "Indoor_Plants_Free/Primrose_Mature": {
+   "file": "static.glb",
+   "node": 4,
+   "size": [
+    0.523,
+    0.627,
+    0.562
+   ],
+   "tris": 1673,
+   "sourceTris": 1676
+  },
+  "Indoor_Plants_Free/Primrose_Mature_Withered": {
+   "file": "static.glb",
+   "node": 5,
+   "size": [
+    0.553,
+    0.601,
+    0.584
+   ],
+   "tris": 1672,
+   "sourceTris": 1676
+  },
+  "Indoor_Plants_Free/SpiderPlant_Seedling": {
+   "file": "static.glb",
+   "node": 6,
+   "size": [
+    0.33,
+    0.402,
+    0.375
+   ],
+   "tris": 886,
+   "sourceTris": 1893
+  },
+  "Indoor_Plants_Free/SpiderPlant_Seedling_Withered": {
+   "file": "static.glb",
+   "node": 7,
+   "size": [
+    0.33,
+    0.372,
+    0.375
+   ],
+   "tris": 940,
+   "sourceTris": 1947
+  },
+  "Indoor_Plants_Free/SpiderPlant_Growing": {
+   "file": "static.glb",
+   "node": 8,
+   "size": [
+    0.44,
+    0.444,
+    0.48
+   ],
+   "tris": 910,
+   "sourceTris": 1917
+  },
+  "Indoor_Plants_Free/SpiderPlant_Growing_Withered": {
+   "file": "static.glb",
+   "node": 9,
+   "size": [
+    0.363,
+    0.357,
+    0.403
+   ],
+   "tris": 988,
+   "sourceTris": 1995
+  },
+  "Indoor_Plants_Free/SpiderPlant_Mature": {
+   "file": "static.glb",
+   "node": 10,
+   "size": [
+    0.64,
+    0.51,
+    0.686
+   ],
+   "tris": 1024,
+   "sourceTris": 2031
+  },
+  "Indoor_Plants_Free/SpiderPlant_Mature_Withered": {
+   "file": "static.glb",
+   "node": 11,
+   "size": [
+    0.409,
+    0.42,
+    0.429
+   ],
+   "tris": 1215,
+   "sourceTris": 2223
+  },
+  "Indoor_Plants_Free/Geranium_Seedling": {
+   "file": "static.glb",
+   "node": 12,
+   "size": [
+    0.322,
+    0.417,
+    0.323
+   ],
+   "tris": 948,
+   "sourceTris": 948
+  },
+  "Indoor_Plants_Free/Geranium_Seedling_Withered": {
+   "file": "static.glb",
+   "node": 13,
+   "size": [
+    0.322,
+    0.346,
+    0.323
+   ],
+   "tris": 940,
+   "sourceTris": 940
+  },
+  "Indoor_Plants_Free/Geranium_Growing": {
+   "file": "static.glb",
+   "node": 14,
+   "size": [
+    0.363,
+    0.53,
+    0.323
+   ],
+   "tris": 1485,
+   "sourceTris": 1500
+  },
+  "Indoor_Plants_Free/Geranium_Growing_Withered": {
+   "file": "static.glb",
+   "node": 15,
+   "size": [
+    0.374,
+    0.485,
+    0.339
+   ],
+   "tris": 1477,
+   "sourceTris": 1492
+  },
+  "Indoor_Plants_Free/Geranium_Mature": {
+   "file": "static.glb",
+   "node": 16,
+   "size": [
+    0.459,
+    0.648,
+    0.44
+   ],
+   "tris": 2107,
+   "sourceTris": 2132
+  },
+  "Indoor_Plants_Free/Geranium_Mature_Withered": {
+   "file": "static.glb",
+   "node": 17,
+   "size": [
+    0.488,
+    0.553,
+    0.443
+   ],
+   "tris": 2107,
+   "sourceTris": 2132
+  },
+  "Indoor_Plants_Free/DwarfChin_Seedling": {
+   "file": "static.glb",
+   "node": 18,
+   "size": [
+    0.318,
+    0.35,
+    0.329
+   ],
+   "tris": 1384,
+   "sourceTris": 1384
+  },
+  "Indoor_Plants_Free/DwarfChin_Seedling_Withered": {
+   "file": "static.glb",
+   "node": 19,
+   "size": [
+    0.318,
+    0.339,
+    0.329
+   ],
+   "tris": 1324,
+   "sourceTris": 1324
+  },
+  "Indoor_Plants_Free/DwarfChin_Growing": {
+   "file": "static.glb",
+   "node": 20,
+   "size": [
+    0.318,
+    0.41,
+    0.329
+   ],
+   "tris": 1584,
+   "sourceTris": 1944
+  },
+  "Indoor_Plants_Free/DwarfChin_Growing_Withered": {
+   "file": "static.glb",
+   "node": 21,
+   "size": [
+    0.318,
+    0.374,
+    0.329
+   ],
+   "tris": 1324,
+   "sourceTris": 1324
+  },
+  "Indoor_Plants_Free/DwarfChin_Mature": {
+   "file": "static.glb",
+   "node": 22,
+   "size": [
+    0.318,
+    0.533,
+    0.329
+   ],
+   "tris": 1824,
+   "sourceTris": 2184
+  },
+  "Indoor_Plants_Free/DwarfChin_Mature_Withered": {
+   "file": "static.glb",
+   "node": 23,
+   "size": [
+    0.318,
+    0.428,
+    0.329
+   ],
+   "tris": 1324,
+   "sourceTris": 1324
+  },
+  "Indoor_Plants_Free/ChristmassCactus_Seedling": {
+   "file": "static.glb",
+   "node": 24,
+   "size": [
+    0.349,
+    0.409,
+    0.354
+   ],
+   "tris": 1036,
+   "sourceTris": 2324
+  },
+  "Indoor_Plants_Free/ChristmassCactus_Seedling_Withered": {
+   "file": "static.glb",
+   "node": 25,
+   "size": [
+    0.349,
+    0.395,
+    0.354
+   ],
+   "tris": 1036,
+   "sourceTris": 2324
+  },
+  "Indoor_Plants_Free/ChristmassCactus_Growing": {
+   "file": "static.glb",
+   "node": 26,
+   "size": [
+    0.433,
+    0.549,
+    0.382
+   ],
+   "tris": 3840,
+   "sourceTris": 5174
+  },
+  "Indoor_Plants_Free/ChristmassCactus_Growing_Withered": {
+   "file": "static.glb",
+   "node": 27,
+   "size": [
+    0.442,
+    0.493,
+    0.391
+   ],
+   "tris": 3838,
+   "sourceTris": 5174
+  },
+  "Indoor_Plants_Free/ChristmassCactus_Mature": {
+   "file": "static.glb",
+   "node": 28,
+   "size": [
+    0.549,
+    0.625,
+    0.511
+   ],
+   "tris": 6339,
+   "sourceTris": 7710
+  },
+  "Indoor_Plants_Free/ChristmassCactus_Mature_Withered": {
+   "file": "static.glb",
+   "node": 29,
+   "size": [
+    0.56,
+    0.561,
+    0.536
+   ],
+   "tris": 6335,
+   "sourceTris": 7710
+  },
+  "Indoor_Plants_Free/Seeds_Primrose_01": {
+   "file": "static.glb",
+   "node": 30,
+   "size": [
+    0.19,
+    0.233,
+    0.043
+   ],
+   "tris": 244,
+   "sourceTris": 244
+  },
+  "Indoor_Plants_Free/Seeds_SpiderPlant_01": {
+   "file": "static.glb",
+   "node": 31,
+   "size": [
+    0.19,
+    0.233,
+    0.043
+   ],
+   "tris": 244,
+   "sourceTris": 244
+  },
+  "Indoor_Plants_Free/Seeds_Geranium_01": {
+   "file": "static.glb",
+   "node": 32,
+   "size": [
+    0.19,
+    0.233,
+    0.043
+   ],
+   "tris": 244,
+   "sourceTris": 244
+  },
+  "Indoor_Plants_Free/Seeds_DwarfChin_01": {
+   "file": "static.glb",
+   "node": 33,
+   "size": [
+    0.19,
+    0.233,
+    0.043
+   ],
+   "tris": 244,
+   "sourceTris": 244
+  },
+  "Indoor_Plants_Free/Soil_01": {
+   "file": "static.glb",
+   "node": 34,
+   "size": [
+    0.29,
+    0.014,
+    0.29
+   ],
+   "tris": 32,
+   "sourceTris": 32
+  },
+  "Casino_Free/Floor_01": {
+   "file": "static.glb",
+   "node": 35,
+   "size": [
+    6.0,
+    0.0,
+    6.0
+   ],
+   "tris": 2,
+   "sourceTris": 2
+  },
+  "Casino_Free/Slot_Machine_01": {
+   "file": "static.glb",
+   "node": 36,
+   "size": [
+    0.862,
+    2.644,
+    0.858
+   ],
+   "tris": 600,
+   "sourceTris": 600
+  },
+  "Casino_Free/Neon_Sign_01": {
+   "file": "static.glb",
+   "node": 37,
+   "size": [
+    1.624,
+    1.047,
+    0.06
+   ],
+   "tris": 500,
+   "sourceTris": 776
+  },
+  "Military_Free/Tent_002": {
+   "file": "static.glb",
+   "node": 38,
+   "size": [
+    6.986,
+    3.543,
+    9.254
+   ],
+   "tris": 800,
+   "sourceTris": 1322
+  },
+  "Apocalypse_Free/Road_Barrier_01": {
+   "file": "static.glb",
+   "node": 39,
+   "size": [
+    2.5,
+    1.205,
+    0.471
+   ],
+   "tris": 432,
+   "sourceTris": 432
+  },
+  "Apocalypse_Free/Concrete_Fence": {
+   "file": "static.glb",
+   "node": 40,
+   "size": [
+    3.561,
+    1.406,
+    1.596
+   ],
+   "tris": 700,
+   "sourceTris": 4003
+  },
+  "Cartoon_City_Free/Bus_Stop_02": {
+   "file": "static.glb",
+   "node": 41,
+   "size": [
+    4.664,
+    2.499,
+    1.985
+   ],
+   "tris": 310,
+   "sourceTris": 310
+  },
+  "Inferno_World_Free/Brazier_002": {
+   "file": "static.glb",
+   "node": 42,
+   "size": [
+    1.997,
+    2.899,
+    1.995
+   ],
+   "tris": 798,
+   "sourceTris": 1700
+  },
+  "Cartoon_City_Free/Trash_05": {
+   "file": "static.glb",
+   "node": 43,
+   "size": [
+    0.51,
+    0.876,
+    0.51
+   ],
+   "tris": 162,
+   "sourceTris": 162
+  },
+  "Cartoon_City_Free/Trash_04": {
+   "file": "static.glb",
+   "node": 44,
+   "size": [
+    0.51,
+    0.876,
+    0.51
+   ],
+   "tris": 162,
+   "sourceTris": 162
+  },
+  "Cartoon_City_Free/Trash_03": {
+   "file": "static.glb",
+   "node": 45,
+   "size": [
+    0.51,
+    0.876,
+    0.51
+   ],
+   "tris": 162,
+   "sourceTris": 162
+  },
+  "Cartoon_City_Free/Futuristic_Car_1": {
+   "file": "static.glb",
+   "node": 46,
+   "size": [
+    2.387,
+    1.663,
+    4.623
+   ],
+   "tris": 3278,
+   "sourceTris": 3278
+  },
+  "Cartoon_City_Free/Van": {
+   "file": "static.glb",
+   "node": 47,
+   "size": [
+    2.295,
+    2.951,
+    5.068
+   ],
+   "tris": 3108,
+   "sourceTris": 3108
+  },
+  "Cartoon_City_Free/Car_19": {
+   "file": "static.glb",
+   "node": 48,
+   "size": [
+    1.802,
+    1.647,
+    3.674
+   ],
+   "tris": 2970,
+   "sourceTris": 2970
+  },
+  "Fantasy_Free/tree_001": {
+   "file": "static.glb",
+   "node": 49,
+   "size": [
+    5.687,
+    7.92,
+    5.667
+   ],
+   "tris": 700,
+   "sourceTris": 1014
+  },
+  "Fantasy_Free/fir_001": {
+   "file": "static.glb",
+   "node": 50,
+   "size": [
+    2.635,
+    6.182,
+    2.59
+   ],
+   "tris": 336,
+   "sourceTris": 336
+  },
+  "Cartoon_City_Free/Palm_03": {
+   "file": "static.glb",
+   "node": 51,
+   "size": [
+    7.853,
+    22.728,
+    7.946
+   ],
+   "tris": 698,
+   "sourceTris": 1210
+  },
+  "Apocalypse_Free/Pine_01": {
+   "file": "static.glb",
+   "node": 52,
+   "size": [
+    2.364,
+    6.573,
+    2.423
+   ],
+   "tris": 1000,
+   "sourceTris": 3443
+  },
+  "Cartoon_City_Free/Bush_06": {
+   "file": "static.glb",
+   "node": 53,
+   "size": [
+    1.58,
+    1.981,
+    1.607
+   ],
+   "tris": 226,
+   "sourceTris": 226
+  },
+  "Fantasy_Free/log_001": {
+   "file": "static.glb",
+   "node": 54,
+   "size": [
+    2.374,
+    1.812,
+    2.82
+   ],
+   "tris": 560,
+   "sourceTris": 560
+  },
+  "Inferno_World_Free/RockBig_003": {
+   "file": "static.glb",
+   "node": 55,
+   "size": [
+    30.802,
+    25.467,
+    29.078
+   ],
+   "tris": 599,
+   "sourceTris": 1476
+  },
+  "Fantasy_Free/box_001": {
+   "file": "static.glb",
+   "node": 56,
+   "size": [
+    0.542,
+    0.539,
+    0.542
+   ],
+   "tris": 120,
+   "sourceTris": 120
+  },
+  "Fantasy_Free/cart_001": {
+   "file": "static.glb",
+   "node": 57,
+   "size": [
+    3.347,
+    1.162,
+    1.784
+   ],
+   "tris": 584,
+   "sourceTris": 584
+  },
+  "Apocalypse_Free/Apocalypse_Car": {
+   "file": "static.glb",
+   "node": 58,
+   "size": [
+    2.7,
+    2.237,
+    5.881
+   ],
+   "tris": 5486,
+   "sourceTris": 13703
+  },
+  "Cartoon_City_Free/Spotlight_02": {
+   "file": "static.glb",
+   "node": 59,
+   "size": [
+    2.759,
+    7.103,
+    2.759
+   ],
+   "tris": 664,
+   "sourceTris": 664
+  },
+  "Creative_Characters_Free/Body_010": {
+   "file": "rig-creative.glb",
+   "part": "Body_010",
+   "tris": 1608
+  },
+  "Creative_Characters_Free/Glasses_004": {
+   "file": "rig-creative.glb",
+   "part": "Glasses_004",
+   "tris": 848
+  },
+  "Creative_Characters_Free/Glasses_006": {
+   "file": "rig-creative.glb",
+   "part": "Glasses_006",
+   "tris": 624
+  },
+  "Creative_Characters_Free/Gloves_014": {
+   "file": "rig-creative.glb",
+   "part": "Gloves_014",
+   "tris": 446
+  },
+  "Creative_Characters_Free/Hairstyle_male_010": {
+   "file": "rig-creative.glb",
+   "part": "Hairstyle_male_010",
+   "tris": 733
+  },
+  "Creative_Characters_Free/Hairstyle_male_012": {
+   "file": "rig-creative.glb",
+   "part": "Hairstyle_male_012",
+   "tris": 436
+  },
+  "Creative_Characters_Free/Hat_057": {
+   "file": "rig-creative.glb",
+   "part": "Hat_057",
+   "tris": 697
+  },
+  "Creative_Characters_Free/Headphones_002": {
+   "file": "rig-creative.glb",
+   "part": "Headphones_002",
+   "tris": 128
+  },
+  "Creative_Characters_Free/Male_emotion_happy_002": {
+   "file": "rig-creative.glb",
+   "part": "Male_emotion_happy_002",
+   "tris": 178
+  },
+  "Creative_Characters_Free/Male_emotion_usual_001": {
+   "file": "rig-creative.glb",
+   "part": "Male_emotion_usual_001",
+   "tris": 186
+  },
+  "Creative_Characters_Free/Moustache_002": {
+   "file": "rig-creative.glb",
+   "part": "Moustache_002",
+   "tris": 152
+  },
+  "Creative_Characters_Free/Outwear_029": {
+   "file": "rig-creative.glb",
+   "part": "Outerwear_029",
+   "tris": 876
+  },
+  "Creative_Characters_Free/Outwear_036": {
+   "file": "rig-creative.glb",
+   "part": "Outerwear_036",
+   "tris": 740
+  },
+  "Creative_Characters_Free/Pants_010": {
+   "file": "rig-creative.glb",
+   "part": "Pants_010",
+   "tris": 1352
+  },
+  "Creative_Characters_Free/Pants_014": {
+   "file": "rig-creative.glb",
+   "part": "Pants_014",
+   "tris": 1202
+  },
+  "Creative_Characters_Free/Shoe_Slippers_005": {
+   "file": "rig-creative.glb",
+   "part": "Shoe_Slippers_005",
+   "tris": 490
+  },
+  "Creative_Characters_Free/Shoe_Sneakers_009": {
+   "file": "rig-creative.glb",
+   "part": "Shoe_Sneakers_009",
+   "tris": 1202
+  },
+  "Creative_Characters_Free/Shorts_003": {
+   "file": "rig-creative.glb",
+   "part": "Shorts_003",
+   "tris": 152
+  },
+  "Creative_Characters_Free/Socks_008": {
+   "file": "rig-creative.glb",
+   "part": "Socks_008",
+   "tris": 198
+  },
+  "Creative_Characters_Free/T-Shirt_009": {
+   "file": "rig-creative.glb",
+   "part": "T_Shirt_009",
+   "tris": 479
+  },
+  "Creative_Characters_Free/Creative_Character_free": {
+   "file": "rig-creative.glb",
+   "rig": true,
+   "clips": [
+    "Idle_Relaxed",
+    "Idle_Look_Around",
+    "Idle_Breathing",
+    "Walk_Forward",
+    "Jump_End",
+    "Jump_Loop",
+    "Jump_Start"
+   ],
+   "size": [
+    1.447,
+    2.103,
+    0.485
+   ],
+   "tris": 17543,
+   "sourceTris": 34177,
+   "parts": [
+    "Body_010",
+    "Clown_nose_001",
+    "Costume_6_001",
+    "Costume_10_001",
+    "Glasses_004",
+    "Glasses_006",
+    "Gloves_006",
+    "Gloves_014",
+    "Hairstyle_male_010",
+    "Hairstyle_male_012",
+    "Hat_010",
+    "Hat_049",
+    "Hat_057",
+    "Headphones_002",
+    "Male_emotion_angry_003",
+    "Male_emotion_happy_002",
+    "Male_emotion_usual_001",
+    "Moustache_001",
+    "Moustache_002",
+    "Outerwear_029",
+    "Outerwear_036",
+    "Pacifier_001",
+    "Pants_010",
+    "Pants_014",
+    "Shoe_Slippers_002",
+    "Shoe_Slippers_005",
+    "Shoe_Sneakers_009",
+    "Shorts_003",
+    "Socks_008",
+    "T_Shirt_009"
+   ]
+  },
+  "Casino_Free/1_Cashier": {
+   "file": "rig-cashier.glb",
+   "rig": true,
+   "clips": [
+    "Adult_TalkGestureListen",
+    "Adult_TalkGestureActive",
+    "Adult_Walk",
+    "Adult_Sad"
+   ],
+   "size": [
+    1.432,
+    1.755,
+    0.358
+   ],
+   "tris": 4994,
+   "sourceTris": 8655
+  },
+  "Casino_Free/36": {
+   "file": "rig-gentleman.glb",
+   "rig": true,
+   "clips": [
+    "Adult_TalkGestureListen",
+    "Adult_Walk",
+    "Adult_Happy",
+    "Adult_Sad"
+   ],
+   "size": [
+    1.436,
+    1.845,
+    0.393
+   ],
+   "tris": 4986,
+   "sourceTris": 8810
+  },
+  "Apocalypse_Free/Adult_Woodcutter": {
+   "file": "rig-woodcutter.glb",
+   "rig": true,
+   "clips": [
+    "Adult_IdleLookAround",
+    "Adult_Walk",
+    "Adult_Idle_Breathing"
+   ],
+   "size": [
+    1.437,
+    1.779,
+    0.424
+   ],
+   "tris": 6492,
+   "sourceTris": 18505
+  },
+  "Casino_Free/75": {
+   "file": "rig-tourist.glb",
+   "rig": true,
+   "clips": [
+    "Plus-sizeAdult_TalkGestureActive",
+    "Plus-sizeAdult_Walk"
+   ],
+   "size": [
+    1.435,
+    1.767,
+    0.467
+   ],
+   "tris": 5990,
+   "sourceTris": 11243
+  },
+  "Casino_Free/18_Security": {
+   "file": "rig-guard.glb",
+   "rig": true,
+   "clips": [
+    "Adult_Security_Call",
+    "Adult_Security_Idle_1"
+   ],
+   "size": [
+    1.434,
+    1.75,
+    0.324
+   ],
+   "tris": 4988,
+   "sourceTris": 8376
+  }
+ },
+ "total": 3383816
+}

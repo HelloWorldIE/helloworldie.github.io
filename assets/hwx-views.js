@@ -352,6 +352,14 @@
   /* ---------------- Views ---------------- */
   var R = {};
 
+  /* The town's own count: projects along the road, and the retired ones down the old lanes. */
+  function cityCount(items) {
+    var listed = Object.create(null); items.forEach(function (i) { listed[i.repo.name] = 1; });
+    var archived = ((window.HWGH && HWGH.state && HWGH.state.repos) || []).filter(function (r) { return r.archived && !r.fork && !listed[r.name]; })
+      .map(function (r) { return HWX.info ? HWX.info(r) : null; }).filter(function (i) { return i && !(HWX.isCopy && HWX.isCopy(i)); }).length;
+    var gone = items.filter(function (i) { return i.status === 'retired'; }).length + archived, on = items.length + archived - gone;
+    return plural(on, 'project') + ' along ' + STAGES.length + ' stretches of road' + (gone ? ', and ' + gone + ' down the old lanes' : '');
+  }
   R.discover = function (items, route) {
     var demos = items.filter(function (i) { return i.demo; }).sort(friendly);
     var ix = index(items), ev = everywhere(items);
@@ -359,9 +367,9 @@
     var out = viewHead(route, 'Start here', 'Discover', 'Everything HelloWorld builds is here. Pick a way in, then select anything to see more.');
     // The City preview: a way in, drawn from the projects (the live City is one select away).
     out += '<a class="hwx-citycard hw-rv" href="' + href('city') + '"><span class="hwx-citycard-art" id="hwx-city-preview">' + cityArt(items) + '</span>' +
-      '<span class="hwx-citycard-body"><span class="cat">The City</span><span class="hwx-citycard-t">Every project is a building</span>' +
-      '<span class="hwx-citycard-x">Its shape shows the kind of project and its height shows how much code it holds. Districts group the projects by category, in order from idea to live.</span>' +
-      '<span class="act"><span class="rt">' + plural(items.length, 'building') + ' in ' + plural(Object.keys(ix.cats).filter(function (c) { return c !== '_none'; }).length, 'district') + '</span><span class="go">Open the City</span></span></span></a>';
+      '<span class="hwx-citycard-body"><span class="cat">The City</span><span class="hwx-citycard-t">Every project is a plot in a town</span>' +
+      '<span class="hwx-citycard-x">Each one is built from its files and its details on GitHub: its building, its people, its grounds and its state. The road runs from idea to live, a stretch for each stage.</span>' +
+      '<span class="act"><span class="rt">' + cityCount(items) + '</span><span class="go">Open the City</span></span></span></a>';
     out += '<div class="hwx-doors">' +
       door(href('line'), 'Idea to live', 'See projects from the first try to running live, stage by stage.', STAGES.length + ' stages', artLine()) +
       door(href('connections'), 'See how it connects', 'See which tools and services each project is built with.', plural(withN, 'tool'), artNodes()) +

@@ -1,41 +1,24 @@
 /* ==========================================================================
    HelloWorld hub: the City (#/city).
    An ES module that hwc-ui.js loads only when someone opens the City, so the rest of the hub never
-   downloads three.js. A calm architectural model on a paper table, with a grammar that needs no
-   code knowledge:
+   downloads three.js. A calm architectural model on a paper table, at two levels:
 
-     the table        everything HelloWorld builds
-     a district       one category: a low rounded plot, like a card, with the category's icon on
-                      a plinth in its square. Districts are told apart by place and name, never
-                      by colour
-     a block          one project. Its MAIN BUILDING's form is the kind of project (pill towers
-                      are web apps, round halls are websites); around it stand its files:
-                        code and docs   smaller buildings (form = file type)
-                        font files      columns carved in that font
-                        SVG files       statues on plinths, its hub/icon.svg the largest
-                        pictures        carved into standing stones
-                        tests           a hedged garden, a model tree for each test
-                        its cover       a billboard
-     the roof         two small violet eyes: live; a lilac ring: in progress (paler for an
-                      experiment); a small lock: private
-     a play sign      a demo: point at the building and a preview of its picture rises
-     flags            tools it is built with that other projects use too
-     a crane          work in progress;  ruins: a retired project; grey and lower: paused
-     the bot's trail  the HelloWorld line: the bot swims from district to district, idea to live,
-                      in the order of the stages, in jellyfish strokes, leaving a light trail that
-                      fades behind him
-     small islands    the live sites, one per address, with a beacon; a ferry for every project
-                      that runs there
-     people           changes made in the last 30 days, round their block
-     birds            open issues and pull requests, round their building
-     a cloud          a project nobody has changed for over a year
-     a tree by a door the project has step-by-step guides
+     the town         every project in the account (Bryan, 2026-12-14: "go ahead and rebuild our
+                      github city scape"). town/town.js builds it from what each project's files say
+                      (the facts, read by city-facts.js in the viewer's browser): one long loop of
+                      road, districts by stage from idea to live, a plot for each project with its
+                      generated building, its people, its grounds and its state, and old lanes for
+                      retired ones. Every object stands for something; the key (keyData) says what.
+     inside           one project, or one of its folders: each file a building (form = file type),
+                      fonts as columns, SVGs as statues, pictures carved in stone, folders as blocks
+                      you can go into.
 
-   Nothing is decoration, apart from the brand's own marks lying on the table (the bot's faint
-   shadow and two eye pills at the rim). Violet means live, selected or now, and nothing else.
-   Colour reaches this module only through the palette handler, light or dark; it never reads CSS,
-   page globals or the sign-in token. It talks to hwc-ui.js only through the handlers given to
-   mountCity() and the methods below.
+   The bot swims the ring road from stage to stage, in jellyfish strokes, with a light trail behind
+   him, and swims to whatever is selected. Nothing is printed on the table itself (Bryan,
+   2026-12-13). Violet means live, selected or now, and nothing else. Colour reaches this module
+   only through the palette handler, light or dark; it never reads CSS, page globals or the
+   sign-in token. It talks to hwc-ui.js only through the handlers given to mountCity() and the
+   methods below.
    ========================================================================== */
 import * as THREE from '../vendor/three/three.module.min.js';
 import { OrbitControls } from '../vendor/three/addons/controls/OrbitControls.js';
@@ -47,13 +30,15 @@ import { variantGeometry, variantFor, fileTone, familyFor, extOf, signatureOf, K
 import { layoutPoly, plotToSite, blobPolygon, polyCentroid, inradiusAt, polyArea, seedPlan, roundPoly } from './city-plan.js?v=1';
 import * as P from './city-props.js?v=2';
 import { helloworld } from '../mascot/characters/helloworld.js';
+import { buildTown, preloadKit, LINE_Y as TOWN_LINE_Y, HOOKS as TOWN_HOOKS, ICONS as TOWN_ICONS, KEY_SVG as TOWN_SVG, keyGlyph as townGlyph } from './town/town.js?v=5';
+export { TOWN_SVG, townGlyph };
 
 export { KEY, KEY_GLYPH };
 
 const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)');
 const MAX_H = 26;
-const BOT_W = 4.6;                  /* the bot's width in the world: about a small house, the size the line's car was */
-const WALK_EYE = 2.0;
+const BOT_W = 11;                   /* the bot's width in the world: about a small building in the town */
+const WALK_EYE = 2.0, TOWN_EYE = 3.4;   /* the town's people are 2.8 tall */
 const SLAB = 0.5;                  /* a district's plot, edge to top */
 const BASE = 0.58;                 /* where buildings stand: on the plot and its lot */
 const YAXIS = new THREE.Vector3(0, 1, 0);
@@ -63,6 +48,7 @@ const FACE = Math.atan2(VIEW_DIR.x, VIEW_DIR.z);                    /* statues a
 const DOWN_DIR = new THREE.Vector3(VIEW_DIR.x * 0.42, 0.9, VIEW_DIR.z * 0.42).normalize();   /* steeper, to see into a garden past tall neighbours */
 const RIGHT = new THREE.Vector3(VIEW_DIR.z, 0, -VIEW_DIR.x).normalize();   /* the screen's right, on the table */
 const FAR = new THREE.Vector3(-VIEW_DIR.x, 0, -VIEW_DIR.z).normalize();    /* the screen's top, on the table */
+const PORTRAIT_DIR = new THREE.Vector3(-RIGHT.x, 0.82, -RIGHT.z).normalize();   /* a phone: along the road, steeper (about 55 degrees) */
 const POINTED = { tower: 1, pavilion: 1, spire: 1, house: 1, silo: 1 };
 const clamp = THREE.MathUtils.clamp;
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -160,33 +146,6 @@ function inPoly(poly, x, z) {
   }
   return inside;
 }
-/* A flat 2:5 capsule (the eye pill) lying on the table; `line` > 0 makes it an outline that wide. */
-function pillShape(w, h, line) {
-  const r = w / 2, s = new THREE.Shape();
-  s.absarc(0, h / 2 - r, r, 0, Math.PI, false); s.absarc(0, -h / 2 + r, r, Math.PI, Math.PI * 2, false); s.closePath();
-  if (line > 0) {
-    const ri = r - line, hole = new THREE.Path();
-    hole.absarc(0, h / 2 - r, ri, 0, Math.PI, false); hole.absarc(0, -h / 2 + r, ri, Math.PI, Math.PI * 2, false); hole.closePath();
-    s.holes.push(hole);
-  }
-  return s;
-}
-/* The bot's outline, filled: his shadow, from the mascot's own drawing. */
-function ghostGeometry() {
-  try {
-    const d = helloworld.head.paths[0].d, outer = d.split(/Z(?=\s*M)/i)[0] + 'Z';
-    const data = new SVGLoader().parse('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 306 306"><path d="' + outer + '"/></svg>');
-    const shapes = [];
-    data.paths.forEach((p) => SVGLoader.createShapes(p).forEach((s) => shapes.push(s)));
-    if (!shapes.length) return null;
-    const g = new THREE.ShapeGeometry(shapes, 10);
-    g.translate(-153, -153 + 13.2, 0);
-    g.scale(1 / 306, -1 / 306, 1);
-    g.rotateX(-Math.PI / 2);
-    return g;
-  } catch (e) { return null; }
-}
-
 /* One material for every building. Floor lines are drawn in the shader from the building's real
    height. `aLit` turns the cap Signal Violet (1, hover) and tints the body too (2, selected); the
    change eases over about 0.6 s on the CPU side. No emission, no glow: matte paper. */
@@ -290,9 +249,6 @@ function readPalette(p) {
   out.fill = pair(p.fill, '#6d44e0', 0);
   out.hemi = { sky: C(p.hemi && p.hemi[0], '#ffffff'), ground: C(p.hemi && p.hemi[1], '#dcd9e4'), i: N(p.hemi && p.hemi[2], 2.3) };
   out.shadow = pair(p.shadow, '#262430', 0.14);
-  out.ghost = pair(p.ghost, '#262430', 0.05);
-  out.pillFill = pair(p.pillFill, '#6d44e0', 0.11);
-  out.pillLine = pair(p.pillLine, '#6d44e0', 0.22);
   out.link = pair(p.link, '#262430', 0.16);
   out.route = pair(p.route, '#6d44e0', 0.85);
   out.flags = (Array.isArray(p.flags) && p.flags.length ? p.flags : ['#262430', '#6b6880', '#a19fb0', '#cfcbdc']).map((c) => C(c, '#6b6880'));
@@ -304,7 +260,7 @@ function readPalette(p) {
 function lerpPalette(a, b, k) {
   const out = { dark: k < 0.5 ? a.dark : b.dark, tones: {} };
   P.TONES.forEach((n) => { out.tones[n] = a.tones[n].clone().lerp(b.tones[n], k); });
-  ['key', 'fill', 'shadow', 'ghost', 'pillFill', 'pillLine', 'link', 'route'].forEach((x) => { out[x] = { color: a[x].color.clone().lerp(b[x].color, k), i: a[x].i + (b[x].i - a[x].i) * k }; });
+  ['key', 'fill', 'shadow', 'link', 'route'].forEach((x) => { out[x] = { color: a[x].color.clone().lerp(b[x].color, k), i: a[x].i + (b[x].i - a[x].i) * k }; });
   out.hemi = { sky: a.hemi.sky.clone().lerp(b.hemi.sky, k), ground: a.hemi.ground.clone().lerp(b.hemi.ground, k), i: a.hemi.i + (b.hemi.i - a.hemi.i) * k };
   out.flags = b.flags.map((c, i) => (a.flags[i] ? a.flags[i].clone().lerp(c, k) : c.clone()));
   out.facades = b.facades.map((c, i) => (a.facades[i] ? a.facades[i].clone().lerp(c, k) : c.clone()));
@@ -316,7 +272,7 @@ export class City {
     this.host = host;
     this.h = Object.assign({
       palette() { return {}; }, botSize() { return 48; },
-      onSelect() {}, onLevel() {}, onWalk() {}, onOpen() {}, onOpenSite() {}, onTour() {}, onAnchor() {},
+      onSelect() {}, onLevel() {}, onWalk() {}, onOpen() {}, onOpenSite() {}, onTour() {}, onAnchor() {}, onTownProgress() {},
       fetchBlob() { return Promise.resolve(null); }, loadImage() { return Promise.resolve(null); }, preview() { return Promise.resolve(null); }
     }, handlers);
     this.items = []; this.hoods = []; this.platforms = []; this.sites = [];
@@ -325,6 +281,7 @@ export class City {
     this.districts = []; this.towers = []; this.batches = new Map(); this.labels = [];
     this.pickables = []; this.anims = []; this.swings = []; this.later = []; this.movers = []; this.painters = []; this.roofs = [];
     this.filter = null; this._filterSig = null;
+    this.town = null; this.townRepos = null; this.townSig = null; this.townJob = null; this.keyHint = new Set(); this.hoodHint = new Set();
     this.selected = null; this.hoodSel = null; this.hover = null; this.focusAt = null;
     this.linksOn = false; this.walking = false; this.interactive = true;
     this.running = false; this.userMoved = false; this.flight = null;
@@ -333,6 +290,8 @@ export class City {
     this.jobs = []; this.active = 0; this.fontFaces = new Map(); this.fontBytes = 0;
     this.uniforms = { uTime: { value: 0 }, uAccent: { value: new THREE.Color(0x6d44e0) }, uTones: { value: P.TONES.map(() => new THREE.Color(1, 1, 1)) } };
     this.P = readPalette(this.h.palette());
+    /* a project's own icon, for the flag on its roof: read by the page, with the viewer's access */
+    TOWN_HOOKS.icon = (D) => Promise.resolve(this.h.loadImage(D.name, D.icon)).then((u) => { if (u) TOWN_ICONS[D.name] = u; return u; });
     this._initScene();
     this._paint();
     this._bind();
@@ -403,20 +362,6 @@ export class City {
     this.scene.add(this.rig);
     this.props = new THREE.Group();
     this.rig.add(this.props);
-
-    /* the brand's marks lying on the table: the bot's faint shadow, and two eye pills at the rim */
-    const flat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
-    const gg = ghostGeometry();
-    this.ghostMat = flat(0x262430, 0.05);
-    this.ghost = gg ? new THREE.Mesh(gg, this.ghostMat) : new THREE.Group();
-    this.ghost.position.y = 0.02;
-    this.scene.add(this.ghost);
-    this.pillFillMat = flat(0x6d44e0, 0.11);
-    this.pillLineMat = flat(0x6d44e0, 0.22);
-    this.pillA = new THREE.Mesh(new THREE.ShapeGeometry(pillShape(0.4, 1, 0), 24).rotateX(-Math.PI / 2), this.pillFillMat);
-    this.pillB = new THREE.Mesh(new THREE.ShapeGeometry(pillShape(0.4, 1, 0.035), 24).rotateX(-Math.PI / 2), this.pillLineMat);
-    this.pillA.position.y = this.pillB.position.y = 0.03;
-    this.scene.add(this.pillA, this.pillB);
 
     /* the selection: one thin violet ring and one dashed ring round it (the films' orbit rings) */
     this.ringMat = new THREE.MeshBasicMaterial({ color: 0x6d44e0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
@@ -489,15 +434,13 @@ export class City {
     this.fill.color.copy(Pl.fill.color); this.fill.intensity = Pl.fill.i;
     this.hemi.color.copy(Pl.hemi.sky); this.hemi.groundColor.copy(Pl.hemi.ground); this.hemi.intensity = Pl.hemi.i;
     this.shadowMat.color.copy(Pl.shadow.color); this.shadowMat.opacity = Pl.shadow.i;
-    this.ghostMat.color.copy(Pl.ghost.color); this.ghostMat.opacity = Pl.ghost.i;
-    this.pillFillMat.color.copy(Pl.pillFill.color); this.pillFillMat.opacity = Pl.pillFill.i;
-    this.pillLineMat.color.copy(Pl.pillLine.color); this.pillLineMat.opacity = Pl.pillLine.i;
     this.ringMat.color.copy(Pl.tones.accent); this.dashMat.color.copy(Pl.tones.accent);
     this.edgeMat.color.copy(Pl.tones.edge);
     this.linkMat.color.copy(Pl.link.color); this.linkMat.opacity = Pl.link.i;
     this.linkSelMat.color.copy(Pl.tones.accent);
     this.routeMat.color.copy(Pl.route.color); this.routeMat.opacity = Pl.route.i;
     this.painters.forEach((p) => p.fn(Pl));
+    if (this.town && this.town.world.parent && this._townDark !== !!Pl.dark) { this._townDark = !!Pl.dark; this.town.setTheme(this._townDark); }
     this._recolour();
   }
   /* A building's colour now: its paper tone, a small shade, and the faded tone when the search
@@ -537,14 +480,33 @@ export class City {
     if (this.level.kind === 'estate') this._build();
     return true;
   }
-  /* A project's file list, as it arrives: its block fills in round the main building. An empty
-     list still brings the parts that need no files (the cover's billboard, the icon's statue). */
-  addFiles(key, files) {
-    if (!files) return;
-    this.files.set(key, files);
-    if (this.level.kind !== 'estate') return;
-    const t = this.towers.find((x) => x.type === 'project' && x.item.key === key);
-    if (t) this._fillBlock(t, files, false);
+  /* A project's file list, kept for Look inside. The town reads its own facts (setTown). */
+  addFiles(key, files) { if (files) this.files.set(key, files); }
+  /* The town's facts: one entry per project, in the shape city-facts.js gives. `sig` changes when
+     any project changes, and only then is the town built again. */
+  setTown(repos, sig) {
+    this.townRepos = repos; this.townSig = sig;
+    if (this.town && this.town.sig === sig) return false;
+    if (this.level.kind === 'estate') this._build();
+    return true;
+  }
+  /* Start the town's models loading while the facts are read; progress goes to onTownProgress. */
+  preloadTown() { if (!this._kitP) this._kitP = preloadKit((p) => { if (!this.town) this.h.onTownProgress(p); }).catch(() => null); return this._kitP; }
+  /* What the town says about one project, in sections: what stands on its plot and why. */
+  townNotes(key) { return this.town ? this.town.notes(key) : []; }
+  /* The key: its sections and items with how many projects have each, a picture of each, and pointing
+     at the projects that have one. */
+  keyData() { return this.town ? this.town.keyData() : null; }
+  keyPicture(key) { return this.town ? this.town.keyPicture(key, this.bot3) : ''; }
+  keyHintAt(names) { this.keyHint = new Set(names || []); }
+  /* Go to the next project that has this, or do what the item does (the road: the whole town). */
+  keyGo(item, n) {
+    if (!this.town) return null;
+    if (item.plots && item.plots.length) { const name = item.plots[n % item.plots.length]; this.select(name); return name; }
+    if (item.act === 'home') { this.clearSelection(); this.resetView(); }
+    else if (item.act === 'district') { const ds = this.districts.filter((d) => d.town && !d.lane); if (ds.length) this.selectHood(ds[n % ds.length].hood.id); }
+    else if (item.act === 'bot' && this.bot3) { this.clearSelection(); this.userMoved = true; this._flyTo(this.bot3.position.clone(), 70, 2200); }
+    return null;
   }
   enterProject(key, files, name) {
     this.files.set(key, files || []);
@@ -583,11 +545,12 @@ export class City {
   goCrumb(i) { const c = this.crumbs()[i]; if (c) this.go(c.level); }
   _summary() {
     if (this.level.kind === 'estate') {
-      /* count as the lists do (archived repos are not projects there); the ruins come after */
-      const n = this.districts.length, all = this.towers.filter((t) => t.type === 'project');
-      const gone = all.filter((t) => t.item && t.item.archived).length, p = all.length - gone;
+      if (!this.town) return this.townRepos ? 'Building the town' : 'Reading the projects';
+      /* count as the lists do (archived repos are not projects there); the retired come after */
+      const n = this.districts.filter((d) => !d.lane).length, all = this.towers.filter((t) => t.type === 'project');
+      const gone = all.filter((t) => t.retired).length, p = all.length - gone;
       return p + (p === 1 ? ' project' : ' projects') + ' in ' + n + (n === 1 ? ' district' : ' districts') +
-        (gone ? ', plus ' + gone + ' archived, shown as ruins' : '');
+        (gone ? ', and ' + gone + ' retired down the old lanes' : '');
     }
     const dirs = this.districts.filter((d) => d.target).length, f = this.towers.length + (this._propFiles || 0);
     return (dirs ? dirs + (dirs === 1 ? ' folder, ' : ' folders, ') : '') + f + (f === 1 ? ' file' : ' files');
@@ -595,17 +558,16 @@ export class City {
 
   _build() {
     this._clear();
-    if (this.level.kind === 'estate') this._buildEstate(); else this._buildInside();
-    this._buildGround();
-    this._buildTrees();
     if (this.level.kind === 'estate') {
-      if (this.linksOn) this._buildLinks();
-      if (this.filter) this._applyFilter(false);
-      this._buildLine();
-      this._buildSites();
-      this._buildLife();
-      this._stepMovers(performance.now(), 0);          /* placed at once; they move only when motion is allowed */
-      this.later.push({ at: performance.now() + (REDUCED.matches ? 0 : 2400), fn: () => { this._buildFlags(); this._buildCranes(); } });
+      if (this._buildTown()) {
+        if (this.linksOn) this._buildLinks();
+        if (this.filter) this._applyFilter(false);
+        this._buildLine();
+      }
+    } else {
+      this._buildInside();
+      this._buildGround();
+      this._buildTrees();
     }
     this._paint();
     if (!this.userMoved && !this.walking && !this.ride) this.resetView(true);
@@ -622,221 +584,115 @@ export class City {
     k.position.copy(RIGHT).multiplyScalar(0.5).addScaledVector(FAR, 0.55).multiplyScalar(size).setY(size * 1.15);
     k.target.position.set(0, 0, 0);
     this.fill.position.copy(k.position);
-    /* the bot's shadow, huge and faint, partly off the edge of the town (bottom left), and the two pills
-       at the rim, filled at the light's corner (top right) and outlined across from it */
-    this.ghost.scale.setScalar(size * 1.15);
-    this.ghost.position.set(-RIGHT.x * size * 0.2 - FAR.x * size * 0.22, 0.02, -RIGHT.z * size * 0.2 - FAR.z * size * 0.22);
-    this.ghost.rotation.y = FACE + 0.14;
-    const at = (o, rx, fz, len, rot) => {
-      o.scale.set(len, 1, len);
-      o.position.set(RIGHT.x * rx * size + FAR.x * fz * size, 0.03, RIGHT.z * rx * size + FAR.z * fz * size);
-      o.rotation.y = FACE + rot;
+  }
+
+  /* ---- the town: built once per set of facts (it takes a few seconds), kept while you look inside a
+     project, and put back on the table when you come out ---- */
+  _buildTown() {
+    if (this.town && this.town.sig === this.townSig) { this._mountTown(); return true; }
+    if (!this.townRepos) return false;                                   /* the page is still reading the facts */
+    if (this.townJob && this.townJob.sig === this.townSig) return false; /* already on its way */
+    const job = { sig: this.townSig };
+    this.townJob = job;
+    const progress = (p) => { if (this.townJob === job) this.h.onTownProgress(p); };
+    buildTown({ repos: this.townRepos, dark: !!this.P.dark, onProgress: progress, stale: () => this.townJob !== job })
+      .then((t) => {
+        if (!t) return;
+        if (this.townJob !== job) { t.dispose(); return; }
+        this.townJob = null;
+        const old = this.town;
+        if (old) { if (old.world.parent) old.world.parent.remove(old.world); old.dispose(); }
+        t.sig = job.sig; this.town = t; this._townDark = !!this.P.dark;
+        if (this.level.kind === 'estate') this._build();
+        this.h.onTownProgress({ step: 'ready', done: t.placed.length, total: t.placed.length });
+      })
+      .catch((e) => {
+        if (this.townJob !== job) return;
+        this.townJob = null;
+        console.warn('City: the town could not be built', e);
+        this.h.onTownProgress({ step: 'fail', error: String((e && e.message) || e) });
+      });
+    return false;
+  }
+  _mountTown() {
+    const T = this.town, v = new THREE.Vector3();
+    this.rig.add(T.world);
+    if (this._townDark !== !!this.P.dark) { this._townDark = !!this.P.dark; T.setTheme(this._townDark); }
+    this._setPlate(T.span / 0.72);
+    this.key.shadow.mapSize.set(4096, 4096);                          /* a big table: a finer shadow map */
+    if (this.key.shadow.map) { this.key.shadow.map.dispose(); this.key.shadow.map = null; }
+    /* districts (one for each stage, along the ring road) and the old lanes, as labels you can pick */
+    const dist = (D, lane) => {
+      const d = { key: (lane ? 'lane:' : 'stage:') + D.k, hood: { id: (lane ? 'lane:' : 'stage:') + D.k, stageLabel: lane ? 'Retired' : D.label.split(':')[0] },
+        label: D.label, plot: [D.at], cx: D.at[0], cz: D.at[1], radius: D.dist / 6.5, count: lane ? D.plots.length : D.here, towers: [], lots: [], t0: 0, town: D, lane };
+      this.districts.push(d); this._hoodLabel(d);
+      return d;
     };
-    at(this.pillA, 0.6, 0.38, size * 0.42, 0.24);
-    at(this.pillB, -0.62, -0.18, size * 0.3, -0.24);
-  }
-
-  /* ---- the estate: districts of project blocks ---- */
-  _buildEstate() {
-    const now = performance.now();
-    const byForm = {};
-    this.items.forEach((it) => { (byForm[it.form] = byForm[it.form] || []).push(it); });
-    Object.keys(byForm).forEach((k) => {
-      const list = byForm[k].slice().sort((a, b) => (a.size || 0) - (b.size || 0));
-      list.forEach((it, i) => { it._pct = list.length > 1 ? i / (list.length - 1) : 0.5; });
+    const byStage = new Map(), byLane = new Map();
+    T.districts.forEach((D) => byStage.set(D.k, dist(D, false)));
+    T.lanes.forEach((D) => byLane.set(D.k, dist(D, true)));
+    /* each plot as a tower the rest of the City knows: labels, selection, search, tours, walking */
+    T.placed.forEach((pl) => {
+      const r = pl.q.r, g = T.plotsByName[r.name]; if (!g) return;
+      const it = (this.byKey && this.byKey.get(r.name)) || { key: r.name, name: r.title || r.name, tagline: '', kindLabel: 'Project', retired: r.status === 'retired', live: !!r.live, demo: !!r.demo };
+      g.updateMatrixWorld(true);
+      g.localToWorld(v.set(g.userData.tagAt[0], 0, g.userData.tagAt[1]));
+      const d = pl.road === 'lane' ? byLane.get(pl.k) : byStage.get(pl.k);
+      const top = Math.min(g.userData.top || 6, 60);
+      const t = { type: 'project', town: true, item: it, repo: r, g, district: d, x: v.x, z: v.z, px: pl.x, pz: pl.z, P: pl.P, rot: pl.rot,
+        w: g.userData.foot || 6, dd: g.userData.foot || 6, h: top, curH: top, retired: r.status === 'retired',
+        lit: 0, litTarget: 0, lift: 0, liftTarget: 0, sink: 0, sinkTarget: 0, sinkE: 0, extras: [] };
+      T.setSink(r.name, 0);
+      this.towers.push(t); if (d) d.towers.push(t);
+      this._buildingLabel(t);
     });
-    /* a block's ground grows with its code, so a project with many files has room for them */
-    const weight = (it) => it.retired ? 1.4 : (FORM[it.form] || FORM.monolith).plot * (0.8 + 0.4 * (it._pct || 0)) + 1.3 * clamp(Math.log10((it.size || 0) + 1) - 3, 0, 3);
-    const hoods = this.hoods
-      .map((h) => ({ ...h, items: this.items.filter((i) => (i.category || '_none') === h.id) }))
-      .filter((h) => h.items.length)
-      .map((h) => ({ ...h, value: Math.max(6, h.items.reduce((s, i) => s + weight(i), 0)) }));
-    /* the town's size follows what it holds, so a small account is not lost on a big table */
-    const total = hoods.reduce((s, h) => s + h.value * 1.25, 0);
-    this._setPlate(clamp(Math.sqrt(total * 150 / Math.PI) / 0.47, 110, 240));
-    const CAP = this.plate;
-    const town = blobPolygon(CAP * 0.47, 30, 0.12, 0x2B6D44E0);
-    seedPlan(0x6D44E0);
-    this.trees_ = [];
-    let order = 0;
-    layoutPoly(town, hoods, (h, poly) => {
-      const c = polyCentroid(poly);
-      const d = {
-        key: 'hood:' + h.id, hood: h, label: h.label, plot: poly, cx: c[0], cz: c[1],
-        radius: Math.max(inradiusAt(poly, c), Math.sqrt(polyArea(poly)) * 0.42),
-        towers: [], lots: [], count: h.items.filter((i) => !i.archived).length,
-        t0: REDUCED.matches ? now - 9999 : now + order++ * 160
-      };
-      this.districts.push(d);
-      const entries = h.items.slice().sort((a, b) => weight(b) - weight(a)).map((it) => ({ it, value: weight(it) }));
-      entries.splice(Math.floor(entries.length / 2), 0, { plaza: true, value: Math.max(3, h.value * 0.09) });
-      layoutPoly(poly, entries, (x, plot) => (x.plaza ? this._addPlaza(d, plot) : this._addProject(d, x.it, plot)),
-        { pad: 1.8, leafPad: 1.2, jitter: 0.5 });
-      this._hoodLabel(d);
-    }, { pad: 5.2, leafPad: 3.4, jitter: 0.3 });
+    this.townByName = new Map(this.towers.map((t) => [t.item.key, t]));
+  }
+  /* A view of a plot that nothing taller stands in front of: turn round it, then rise, until the lot's
+     middle, its front and the top of its building can all be seen. Returns where to look from. */
+  _townView(t) {
+    const g = t.g, half = t.P / 2, top = g.userData.top || 6;
+    const target = new THREE.Vector3(t.px, Math.min(top, 30) * 0.45, t.pz);
+    const dir = new THREE.Vector3(Math.sin(t.rot), 0, Math.cos(t.rot)).multiplyScalar(0.8).add(new THREE.Vector3(VIEW_DIR.x, 0, VIEW_DIR.z)).normalize();
+    const dist = t.P * 2.6 + top * 1.4 + 18;
+    const others = this.towers.filter((o) => o !== t && o.g && o.g.userData.building && !o.sinkTarget)
+      .map((o) => o.box || (o.box = new THREE.Box3().setFromObject(o.g.userData.building).expandByScalar(0.6)));
+    const look = [new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 1, half * 0.7), new THREE.Vector3(0, top * 0.9, -half * 0.2)].map((p) => g.localToWorld(p));
+    const ray = new THREE.Ray(), hit = new THREE.Vector3();
+    const clear = (cam) => look.every((p) => { const len = cam.distanceTo(p); ray.set(p, cam.clone().sub(p).normalize());
+      return others.every((b) => !ray.intersectBox(b, hit) || hit.distanceTo(p) > len); });
+    const at = (a, up) => target.clone().addScaledVector(dir.clone().applyAxisAngle(YAXIS, a), dist * 0.82).add(new THREE.Vector3(0, dist * up, 0));
+    const tries = [];
+    for (const up of [0.55, 0.8, 1.05, 1.3]) for (const deg of [0, 20, -20, 40, -40, 60, -60, 90, -90, 125, -125, 180]) tries.push({ deg, up, cost: Math.abs(deg) / 40 + (up - 0.55) / 0.25 });
+    tries.sort((a, b) => a.cost - b.cost);
+    let cam = null;
+    for (const { deg, up } of tries) { const c = at(THREE.MathUtils.degToRad(deg), up); if (clear(c)) { cam = c; break; } }
+    if (!cam) cam = at(0, 1.6);   /* nothing clear: look down on it */
+    const off = cam.clone().sub(target);
+    return { target, dist: off.length(), look: off.normalize() };
+  }
+  _flyToTown(t, ms = 2400) { const v = this._townView(t); this._flyTo(v.target, v.dist, ms, false, v.look); }
+  /* Every frame in the town: its people, cars and moving parts, the chosen plot's ring, and the plots
+     a search leaves out sinking (or rising back) one by one. */
+  _stepTown(now, dt) {
+    const T = this.town; if (!T || !T.world.parent) return;
+    for (const t of this.towers) {
+      if (!t.town || t.sink === t.sinkTarget || now < (t.sinkAt || 0)) continue;
+      t.sink = REDUCED.matches ? t.sinkTarget : clamp(t.sink + Math.sign(t.sinkTarget - t.sink) * dt / 0.7, 0, 1);
+      t.sinkE = t.sinkTarget ? settle(t.sink) : 1 - settle(1 - t.sink);
+      T.setSink(t.item.key, t.sinkE);
+    }
+    const hint = new Set(this.keyHint);
+    this.hoodHint.forEach((n) => hint.add(n));
+    if (this.hover && this.hover.tower && this.hover.tower.town) hint.add(this.hover.tower.item.key);
+    T.step(dt, { motion: !REDUCED.matches , camera: this.camera, selected: this.selected && this.selected.town ? this.selected.item.key : null, hint });
   }
 
-  /* The square at the heart of a district: the category's icon on a plinth. */
-  _addPlaza(d, plot) {
-    const s = plotToSite(plot);
-    d.plaza = { x: s.x, z: s.z, r: s.r, plot };
-    const grp = new THREE.Group();
-    grp.position.set(s.x, BASE, s.z);
-    const ped = new THREE.Mesh(this.plinthGeo, this.propMat);
-    ped.scale.set(2.4, 2.2, 2.4); ped.castShadow = true; ped.receiveShadow = true;
-    grp.add(ped);
-    let top = 2.2;
-    const geo = d.hood.icon ? P.svgGeometry(d.hood.icon) : null;
-    if (geo) {
-      const st = new THREE.Mesh(geo, this.statueMat);
-      st.scale.setScalar(4.4); st.position.y = 2.2; st.rotation.y = FACE; st.castShadow = true;
-      grp.add(st);
-      top += 4.4;
-    }
-    d.monumentTop = BASE + top;
-    this._pickable(grp, { type: 'hood', id: d.hood.id, kindLabel: 'District', title: d.label, text: 'Select it to list the projects here.' });
-    this._pop(grp, d.t0 + 300);
-    this.props.add(grp);
-  }
 
-  _addProject(d, it, plot) {
-    const f = FORM[it.form] || FORM.monolith;
-    d.lots.push(plot);
-    /* the main building takes part of the block; its files fill the rest */
-    let mainPlot = plot, rest = null;
-    if (!it.retired) {
-      const share = it.form === 'house' || it.form === 'works' ? 0.5 : 0.42, parts = {};
-      layoutPoly(plot, [{ k: 'main', value: share }, { k: 'rest', value: 1 - share }], (x, p) => { parts[x.k] = p; }, { pad: 0, leafPad: 0.3, jitter: 0.4 });
-      if (parts.main) { mainPlot = parts.main; rest = parts.rest || null; }
-    }
-    const site = plotToSite(mainPlot);
-    const pct = it._pct || 0;
-    let arch, geoFn = null, h, foot, tone = 'body', shade = 1;
-    if (it.retired) {
-      const v = hash32(it.key) % 4;
-      arch = 'ruin:' + v; geoFn = () => P.ruinGeometry(v + 1);
-      foot = Math.max(1.4, Math.min(Math.sqrt(site.area) * 0.6, site.r * 1.8, 7)); h = 3 + pct * 2;
-    } else {
-      const tier = Math.round(f.tier[0] + (f.tier[1] - f.tier[0]) * pct);
-      const crown = f.crown[Math.min(f.crown.length - 1, Math.round(pct * (f.crown.length - 1)))];
-      arch = (FORM[it.form] ? it.form : 'monolith') + ':' + tier + ':' + crown;
-      foot = Math.max(1.4, Math.min(Math.sqrt(site.area) * 0.66, site.r * 1.85, f.foot));
-      h = Math.min(f.h[0] + (f.h[1] - f.h[0]) * Math.pow(pct, 0.9), foot * 3.2);
-      if (it.paused) { h *= 0.85; tone = 'dim'; }                  /* paused: mist, a little lower, no cap */
-      shade = 0.985 + unit(it.key, 'l') * 0.03;
-    }
-    const t = this._place(arch, { type: 'project', item: it, district: d, x: site.x, z: site.z, w: foot, dd: foot,
-      rot: site.angle, h, tone, shade, facade: facadeOf(it.key), pointed: !!POINTED[it.form] && !it.retired, order: d.towers.length / Math.max(1, d.count), seed: unit(it.key, 's'),
-      jitter: unit(it.key, 'j') * 320 }, geoFn);
-    t.rest = rest; t.plot = plot; t.mainPlot = mainPlot; t.extras = [];
-    for (let k = 0; k < (it.guides && !it.retired ? mainPlot.length : 0); k++) {   /* a tree by the door: it has guides */
-      const q = mainPlot[(k + (hash32(it.key) % mainPlot.length)) % mainPlot.length];
-      const x = site.x + (q[0] - site.x) * 0.74, z = site.z + (q[1] - site.z) * 0.74;
-      if (Math.hypot(x - site.x, z - site.z) > foot * 0.78 + 0.9) { this.trees_.push({ x, z, s: 1.3 + unit(it.key, 'ts') * 1.0, rnd: unit(it.key, 'tc') }); break; }
-    }
-    if (!it.retired) this._addRoof(t);
-    if (it.demo && !it.retired) {
-      const sign = P.demoSign(this.propMat);
-      const sx = site.x + VIEW_DIR.x * (foot * 0.55 + 0.9), sz = site.z + VIEW_DIR.z * (foot * 0.55 + 0.9);
-      sign.scale.setScalar(clamp(foot * 0.22, 1.1, 2.2));
-      sign.position.set(sx, BASE, sz); sign.rotation.y = FACE;
-      this.props.add(sign);
-      t.sign = sign; t.extras.push(sign);
-      this._pickable(sign, { type: 'project', main: t, kindLabel: 'Demo to try', title: it.name, text: 'Point at the building to see a preview. Select it to try the demo.' });
-      this._pop(sign, d.t0 + 900 + t.jitter);
-    }
-    this._buildingLabel(t);
-    if (this.files.has(it.key)) this._fillBlock(t, this.files.get(it.key), true);
-  }
 
-  /* What stands on the roof, carried up and down with the building: the bot's eyes (live), a lock
-     (private), a ring (in progress, paler for an experiment). */
-  _addRoof(t) {
-    const it = t.item, grp = new THREE.Group(), s = clamp(t.w * 0.2, 0.9, 2.2);
-    let any = false;
-    if (it.live && !it.paused) {
-      const e = new THREE.Mesh(this.eyesGeo, this.propMat);
-      e.scale.setScalar(s * 1.3); e.rotation.y = FACE; e.position.y = -0.1 * s; e.castShadow = true;
-      grp.add(e); any = true;
-      this._pickable(e, { type: 'project', main: t, roof: true, kindLabel: 'Live', title: it.name, text: 'The bot’s two eyes on the roof: this project runs for real' + (it.runs && it.runs[0] ? ' at ' + it.runs[0] + '.' : '.') });
-    }
-    if (it.private) {
-      const l = new THREE.Mesh(this.lockGeo, this.propMat);
-      l.scale.setScalar(s * 0.9); l.rotation.y = FACE;
-      l.position.set(RIGHT.x * t.w * 0.26, t.pointed ? -t.h * 0.16 : 0, RIGHT.z * t.w * 0.26);
-      if (t.pointed) l.position.addScaledVector(VIEW_DIR, t.w * 0.2);
-      l.castShadow = true;
-      grp.add(l); any = true;
-      this._pickable(l, { type: 'project', main: t, roof: true, kindLabel: 'Private', title: it.name, text: 'A private repo: you see it because you are signed in.' });
-    }
-    if (/^(in-progress|experimental)$/.test(it.status || '')) {
-      const r = new THREE.Mesh(this.roofRingGeo, it.status === 'experimental' ? this.faintMat : this.softMat);
-      const rr = t.w * (t.pointed ? 0.34 : 0.42);
-      r.scale.set(rr * 2, 1, rr * 2);
-      r.position.y = t.pointed ? -t.h * 0.07 : 0.06;
-      grp.add(r); any = true;
-    }
-    if (!any) return;
-    grp.position.set(t.x, BASE, t.z);
-    grp.scale.setScalar(0.001);
-    this.props.add(grp);
-    t.roof = grp; t.extras.push(grp);
-    this.roofs.push(t);
-  }
 
-  /* Fill a block with the project's files: buildings, columns, statues, a garden, a billboard. */
-  _fillBlock(t, files, withIntro) {
-    if (t.filled || !t.rest || t.item.retired) return;
-    t.filled = true;
-    const it = t.item, t0 = withIntro ? t.district.t0 + 650 : performance.now();
-    const area = polyArea(t.rest);
-    const fonts = [], svgs = [], imgs = [], code = [];
-    let tests = 0;
-    const seen = new Set();
-    files.forEach((f) => {
-      if (IS_FONT.test(f.p)) { const n = f.p.split('/').pop(); if (!seen.has(n)) { seen.add(n); fonts.push(f); } return; }
-      if (IS_TEST.test(f.p)) { tests++; return; }
-      if (IS_VENDOR.test(f.p) || IS_JUNK.test(f.p)) return;
-      if (/^hub\//.test(f.p)) return;                       /* the card's own pictures and shot list */
-      if (IS_SVG.test(f.p)) svgs.push(f);
-      else if (IS_IMG.test(f.p)) imgs.push(f);
-      else code.push(f);
-    });
-    fonts.sort((a, b) => (a.s || 0) - (b.s || 0));
-    code.sort((a, b) => (b.s || 0) - (a.s || 0));
-    const cells = [];
-    if (it.icon) cells.push({ kind: 'icon', value: 1.7 });
-    if (it.cover) cells.push({ kind: 'cover', value: 2.0 });
-    if (tests || imgs.length) cells.push({ kind: 'garden', value: 1.3 + 0.07 * Math.min(tests, 12) + 0.7 * Math.min(imgs.length, 3), tests, imgs: imgs.slice(0, 3) });
-    fonts.slice(0, 8).forEach((f) => cells.push({ kind: 'font', value: 0.8, file: f }));
-    svgs.slice(0, 3).forEach((f) => cells.push({ kind: 'svg', value: 1.0, file: f }));
-    const maxCells = Math.round(clamp(area / 2.4, 2, 17));
-    const room = Math.max(0, maxCells - cells.length);
-    const maxS = Math.max(1, ...code.map((f) => f.s || 0));
-    code.slice(0, Math.max(room, Math.min(2, code.length))).forEach((f, i, arr) => cells.push({ kind: 'code', file: f, value: 0.55 + 1.3 * Math.sqrt((f.s || 0) / maxS), rank: arr.length > 1 ? 1 - i / (arr.length - 1) : 1 }));
-    if (!cells.length) return;
-    const list = cells.slice(0, Math.max(maxCells, 2)).sort((a, b) => b.value - a.value);
-    let n = 0;
-    layoutPoly(t.rest, list, (c, plot) => this._fillCell(t, c, plot, t0 + (n++) * 60), { pad: 0, leafPad: 0.28, jitter: 0.55 });
-  }
 
-  _fillCell(t, c, plot, t0) {
-    const site = plotToSite(plot), it = t.item, d = t.district;
-    const foot = Math.max(0.35, Math.min(Math.sqrt(site.area) * 0.62, site.r * 1.85));
-    const owner = { main: t, repo: it.key };
-    if (c.kind === 'code') {
-      const f = c.file, depth = (f.p.match(/\//g) || []).length;
-      const arch = variantFor(f.p, c.rank, false, { files: 20 }, depth);
-      const h = Math.max(1.1, Math.min(t.h * (0.2 + 0.45 * c.rank), foot * 4, MAX_H * 0.6));
-      this._place(arch, { type: 'file', item: it, main: t, file: f, district: d, x: site.x, z: site.z, w: foot * 0.92, dd: foot * 0.92,
-        rot: site.angle, h, tone: fileTone(f.p), shade: 0.99 + unit(f.p, 'l') * 0.02, order: 0, seed: unit(f.p, 's'), t0,
-        facade: unit(f.p, 'fv') < 0.22 ? t.facade + 1 + (hash32(f.p) % 3) : t.facade, mix: 0.18 + unit(f.p, 'fm') * 0.5 });
-    } else if (c.kind === 'font') this._column(c.file, site, foot, t0, owner);
-    else if (c.kind === 'svg') this._statue({ sha: c.file.h, path: c.file.p }, site, t0, owner, 2.2);
-    else if (c.kind === 'icon') this._statue({ path: it.icon }, site, t0, owner, 3.4);
-    else if (c.kind === 'garden') this._garden(t, plot, c, t0);
-    else if (c.kind === 'cover') this._billboard(t, site, t0);
-  }
+
 
   /* ---------------- props ---------------- */
   _pickable(obj, ref) { if (!ref.obj) ref.obj = obj; obj.traverse((o) => { if (o.isMesh) { o.userData.ref = ref; this.pickables.push(o); } }); }
@@ -935,56 +791,6 @@ export class City {
     }));
   }
 
-  /* Tests and pictures: a hedged garden, a model tree for each test, the pictures carved in stone. */
-  _garden(t, plot, c, t0) {
-    const s = plotToSite(plot), y = BASE;
-    const k = 0.9, poly = plot.map((q) => [s.x + (q[0] - s.x) * k, s.z + (q[1] - s.z) * k]);
-    const grp = new THREE.Group();
-    const shape = new THREE.Shape();
-    const soft = roundPoly(poly, 0.6, 3);
-    soft.forEach((q, i) => (i ? shape.lineTo(q[0], q[1]) : shape.moveTo(q[0], q[1])));
-    const lawn = new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false });
-    lawn.rotateX(Math.PI / 2); lawn.translate(0, y + 0.06, 0);
-    const lawnM = new THREE.Mesh(P.paint(lawn, 'lawn'), this.propMat);
-    lawnM.receiveShadow = true;
-    grp.add(lawnM);
-    const hedge = P.hedgeGeometry(poly, y);
-    if (hedge) { const hm = new THREE.Mesh(hedge, this.propMat); hm.castShadow = true; hm.receiveShadow = true; grp.add(hm); }
-    const spots = [], stones = c.imgs || [];
-    stones.forEach((f, i) => {
-      const along = (i - (stones.length - 1) / 2) * 3.4;
-      const x = s.x + Math.cos(s.angle) * along, z = s.z + Math.sin(s.angle) * along;
-      if (!inPoly(poly, x, z)) return;
-      spots.push([x, z, 1.8]);
-      this._stone(f, x, z, t0 + i * 120, { main: t, repo: t.item.key }, grp);
-    });
-    const want = Math.min(Math.max(c.tests, stones.length ? 2 : 0), 12);
-    const trees = [];
-    let tries = 0;
-    const bb = poly.reduce((m, q) => [Math.min(m[0], q[0]), Math.min(m[1], q[1]), Math.max(m[2], q[0]), Math.max(m[3], q[1])], [1e9, 1e9, -1e9, -1e9]);
-    while (trees.length < want && tries++ < 200) {
-      const x = bb[0] + unit(t.item.key, 'gx' + tries) * (bb[2] - bb[0]), z = bb[1] + unit(t.item.key, 'gz' + tries) * (bb[3] - bb[1]);
-      if (!inPoly(poly, x, z)) continue;
-      if (spots.some((p) => Math.hypot(p[0] - x, p[1] - z) < p[2] + 0.6)) continue;
-      if (trees.some((p) => Math.hypot(p[0] - x, p[1] - z) < 1.1)) continue;
-      trees.push([x, z]);
-    }
-    if (trees.length) {
-      const im = new THREE.InstancedMesh(this.treeGeo, this.propMat, trees.length);
-      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
-      trees.forEach(([x, z], i) => {
-        const r = unit(t.item.key, 'gt' + i), sz = 0.9 + r * 0.7;
-        p.set(x, y + 0.06, z); sc.set(sz, sz * (0.9 + r * 0.3), sz); q.setFromAxisAngle(YAXIS, r * 6.28);
-        m.compose(p, q, sc); im.setMatrixAt(i, m);
-      });
-      im.castShadow = true;
-      grp.add(im);
-    }
-    this._pickable(grp, { type: 'project', main: t, kindLabel: 'Garden', title: t.item.name, at: new THREE.Vector3(s.x, y + 1, s.z),
-      text: (c.tests ? c.tests + (c.tests === 1 ? ' test checks' : ' tests check') + ' that this project works: a tree for each. ' : '') + (stones.length ? 'The stones carry its pictures.' : '') });
-    this._pop(grp, t0);
-    this.props.add(grp);
-  }
   /* A picture from the repo, carved into a standing stone. */
   _stone(file, x, z, t0, owner, parent) {
     const holder = new THREE.Group();
@@ -1008,102 +814,34 @@ export class City {
       this._pop(st, performance.now());
     }));
   }
-  /* The project's cover picture on a billboard. */
-  _billboard(t, site, t0) {
-    const gen = this.gen;
-    this._job(() => this.h.loadImage(t.item.key, t.item.cover).then((url) => {
-      if (!url || gen !== this.gen) return null;
-      return new Promise((resolve) => new THREE.TextureLoader().load(url, resolve, undefined, () => resolve(null)));
-    }).then((tex) => {
-      if (!tex || gen !== this.gen) return;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      const w = clamp(Math.sqrt(site.area) * 1.2, 4, 9), h = w / ((tex.image && tex.image.width / tex.image.height) || 1.6);
-      const b = P.billboard(tex, w, h, this.propMat);
-      b.position.set(site.x, BASE, site.z); b.rotation.y = FACE;
-      this._pickable(b, { type: 'project', main: t, kindLabel: 'Billboard', title: t.item.name, text: 'The project’s own picture.' });
-      this._pop(b, Math.max(t0, performance.now()));
-      this.props.add(b);
-      t.extras.push(b);
-    }));
-  }
 
-  /* ---- flags (tools shared by several projects) and cranes (work in progress), after the town has risen ---- */
-  _buildFlags() {
-    if (this.level.kind !== 'estate') return;
-    const index = new Map(this.platforms.map((p, i) => [p.id, i]));
-    const spots = [];
-    this.towers.forEach((t) => {
-      if (t.type !== 'project' || t.item.retired) return;
-      const ws = (t.item.works || []).filter((w) => index.has(w)).slice(0, 3);
-      const fx = Math.cos(t.rot), fz = Math.sin(t.rot), sx = -fz, sz = fx;
-      const out = t.w * 0.5 + 0.9;
-      ws.forEach((w, i) => {
-        const lat = (i - (ws.length - 1) / 2) * 1.25;
-        spots.push({ x: t.x + fx * out + sx * lat, z: t.z + fz * out + sz * lat, n: index.get(w), h: t.h < 6 ? 3.8 : 5.4, w, t });
-      });
-    });
-    if (!spots.length) return;
-    const poles = new THREE.InstancedMesh(P.poleGeometry(), this.propMat, spots.length);
-    const cloth = new THREE.InstancedMesh(P.flagGeometry(), P.flagMaterial(this.uniforms), spots.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
-    const wind = -0.7;
-    spots.forEach((s, i) => {
-      p.set(s.x, BASE, s.z); sc.set(1, s.h, 1); q.identity(); m.compose(p, q, sc); poles.setMatrixAt(i, m);
-      const fw = s.h * 0.3;
-      p.set(s.x, BASE + s.h - fw * 0.36, s.z); sc.set(fw, fw, fw); q.setFromAxisAngle(YAXIS, wind); m.compose(p, q, sc); cloth.setMatrixAt(i, m);
-      cloth.setColorAt(i, new THREE.Color(1, 1, 1));
-    });
-    this._onPaint((Pl) => { spots.forEach((s, i) => cloth.setColorAt(i, Pl.flags[s.n % Pl.flags.length])); if (cloth.instanceColor) cloth.instanceColor.needsUpdate = true; });
-    poles.castShadow = cloth.castShadow = true;
-    this.props.add(poles, cloth);
-    this._pickable(cloth, { type: 'flags', spots });
-    this._pickable(poles, { type: 'flags', spots });
-    this._pop(poles, performance.now()); this._pop(cloth, performance.now() + 150);
-  }
-  _buildCranes() {
-    if (this.level.kind !== 'estate') return;
-    this.towers.forEach((t) => {
-      if (t.type !== 'project' || t.item.retired || !/in-progress|experimental/.test(t.item.status || '')) return;
-      const cr = P.crane(this.propMat);
-      const corner = t.mainPlot.reduce((best, q) => (Math.hypot(q[0] - t.x, q[1] - t.z) > Math.hypot(best[0] - t.x, best[1] - t.z) ? q : best), t.mainPlot[0]);
-      cr.position.set(t.x + (corner[0] - t.x) * 0.7, BASE, t.z + (corner[1] - t.z) * 0.7);
-      cr.scale.setScalar(clamp(t.h / 16, 0.5, 1.3));
-      cr.userData.jib.rotation.y = unit(t.item.key, 'jib') * 6.28;
-      this.swings.push({ o: cr.userData.jib, base: cr.userData.jib.rotation.y, ph: unit(t.item.key, 'sw') * 6.28 });
-      this._pickable(cr, { type: 'project', main: t, kindLabel: 'Crane', title: t.item.name, text: t.item.status === 'experimental' ? 'An experiment: work on it still goes on.' : 'Work in progress: not finished yet.' });
-      this._pop(cr, performance.now());
-      this.props.add(cr);
-      t.extras.push(cr);
-    });
-  }
 
-  /* ---- the HelloWorld line: a car between the districts' squares, from idea to live ---- */
+  /* ---- the HelloWorld line: the ring road, stage by stage, from idea to live, and round again ---- */
   _buildLine() {
-    const stops = this.hoods.map((h) => this.districts.find((d) => d.hood && d.hood.id === h.id)).filter((d) => d && d.plaza);
-    if (stops.length < 2) return;
-    /* Each leg rises over the roofs on its way (Bryan: "a higher arc so he does not fly through
-       buildings"): points along it sit above the tallest roof near them, lifted into an arc. */
-    const stopPts = stops.map((d) => new THREE.Vector3(d.plaza.x, Math.max(d.monumentTop + 4.5, this._roofAt(d.plaza.x, d.plaza.z, 2) + 3), d.plaza.z));
-    const pts = [stopPts[0]];
-    for (let i = 1; i < stopPts.length; i++) { pts.push(...this._arcPoints(stopPts[i - 1], stopPts[i], 10)); pts.push(stopPts[i]); }
-    /* No cable and no car (Bryan, 2026-11-26): the bot himself flies the route, leaving a light
-       trail that fades behind him. The curve is his path; `car` is only the point he is at. */
+    const T = this.town;
+    if (!T) return;
+    const stops = this.districts.filter((d) => d.town && !d.lane);
+    if (!stops.length) return;
+    /* the bot swims over the ring road, a little above the roofs beside it, rising gently between stops */
+    const ring = T.ring, s0 = stops[0].town.stop, legs = stops.map((d) => ((d.town.stop - s0) % ring.len + ring.len) % ring.len).concat([ring.len]);
+    const n = Math.max(60, Math.round(ring.len / 4)), pts = [];
+    for (let i = 0; i <= n; i++) {
+      const u = (i / n) * ring.len, [x, z] = T.stopAt(s0 + u);
+      let k = 0; while (k < legs.length - 2 && u > legs[k + 1]) k++;
+      const f = (u - legs[k]) / Math.max(1e-6, legs[k + 1] - legs[k]);
+      pts.push(new THREE.Vector3(x, TOWN_LINE_Y + Math.sin(Math.PI * clamp(f, 0, 1)) * 3, z));
+    }
     const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-    const NS = 900, samples = [];
-    for (let i = 0; i <= NS; i++) samples.push(curve.getPointAt(i / NS));
-    const stopU = stopPts.map((p) => {
-      let bi = 0, bd = Infinity;
-      samples.forEach((q, i) => { const dd = q.distanceToSquared(p); if (dd < bd) { bd = dd; bi = i; } });
-      return bi / NS;
-    });
+    const stopU = legs.map((u) => u / ring.len);
     const car = new THREE.Object3D();
     this.props.add(car);
     this._buildTrail();
     this.bot3 = this._makeBot();
     this.props.add(this.bot3);
     this.botMode = 'line'; this.botWant = ''; this.swim = null; this.botTo = null;
-    this.cable = { curve, stopU, car, i: 0, dir: 1, t0: performance.now(), phase: 'wait', u: stopU[0], length: curve.getLength(),
-      names: stops.map((d) => d.label), stages: stops.map((d) => d.hood.stageLabel || ''), counts: stops.map((d) => d.count) };
+    const names = stops.map((d) => d.label), counts = stops.map((d) => d.count);
+    this.cable = { curve, stopU, car, i: 0, dir: 1, loop: true, t0: performance.now(), phase: 'wait', u: 0, length: curve.getLength(),
+      names: names.concat(names[0]), stages: names.map((x) => x.split(':')[0]).concat(names[0].split(':')[0]), counts: counts.concat(counts[0]), stops: stops.length };
     this._stepLine(performance.now());
   }
   /* ---- the bot, in 3D (Bryan, 2026-11-26: "can it be 3d?", reversing the brief's "never a 3D
@@ -1392,6 +1130,7 @@ export class City {
     let u = c.stopU[c.i];
     if (!REDUCED.matches) {
       if (c.phase === 'wait' && now - c.t0 > wait) {
+        if (c.loop && c.i >= c.stopU.length - 1) c.i = 0;                 /* round the loop: the last stop is the first */
         if (c.i + c.dir < 0 || c.i + c.dir >= c.stopU.length) c.dir = -c.dir;
         const a = c.stopU[c.i], b = c.stopU[c.i + c.dir];
         c.phase = 'move'; c.t0 = now; c.leg = { a, b };
@@ -1421,182 +1160,16 @@ export class City {
       if (at !== this.ride.at) {
         this.ride.at = at;
         const next = c.i + c.dir >= 0 && c.i + c.dir < c.names.length ? c.i + c.dir : c.i;
-        this.h.onTour({ kind: 'line', ride: true, i: Math.max(0, c.i), n: c.stopU.length, moving: at < 0,
+        const nStops = c.stops || c.stopU.length, here = at >= 0 ? at % nStops : -1;
+        this.h.onTour({ kind: 'line', ride: true, i: Math.max(0, c.i % nStops), n: nStops, moving: at < 0,
           title: at < 0 ? 'On the way to ' + c.names[next] : c.names[at],
           kindLabel: at < 0 ? (c.stages[next] || '') : (c.stages[at] || ''),
-          text: at < 0 ? 'The next stop on the line from idea to live.' : 'Stop ' + (at + 1) + ' of ' + c.stopU.length + (c.stages[at] ? ', ' + c.stages[at] : '') + ': ' + c.counts[at] + (c.counts[at] === 1 ? ' project' : ' projects') + ' here.' });
+          text: at < 0 ? 'The next stop on the road from idea to live.' : 'Stop ' + (here + 1) + ' of ' + nStops + (c.stages[at] ? ', ' + c.stages[at] : '') + ': ' + c.counts[at] + (c.counts[at] === 1 ? ' project' : ' projects') + ' here.' });
       }
     }
   }
 
-  /* ---- the live sites: small islands with beacons, and a ferry to each ---- */
-  _buildSites() {
-    this.siteObjs = new Map();
-    const n = this.sites.length;
-    if (!n) return;
-    const CAP = this.plate, R = CAP * 0.68;
-    const geos = [], edges = [];
-    this.sites.forEach((s, i) => {
-      const a = (i / n) * Math.PI * 2 + 0.35, x = Math.cos(a) * R, z = Math.sin(a) * R;
-      const r = 6 + Math.min(8, s.count || 1) * 0.55;
-      const blob = roundPoly(blobPolygon(r, 12, 0.22, hash32(s.id)), r * 0.35, 4);
-      const shape = new THREE.Shape();
-      blob.forEach((q, k) => (k ? shape.lineTo(q[0], q[1]) : shape.moveTo(q[0], q[1])));
-      const g = new THREE.ExtrudeGeometry(shape, { depth: SLAB - 0.16, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.14, bevelSegments: 2 });
-      g.rotateX(Math.PI / 2); g.translate(x, SLAB - 0.08, z);
-      geos.push(P.paint(g, 'card'));
-      blob.forEach((q, k) => { const b = blob[(k + 1) % blob.length]; edges.push(x + q[0] * 1.02, SLAB + 0.01, z + q[1] * 1.02, x + b[0] * 1.02, SLAB + 0.01, z + b[1] * 1.02); });
-      const lh = P.beacon(this.propMat, this.accentMat);
-      lh.position.set(x, SLAB, z);
-      this.props.add(lh);
-      this._pickable(lh, { type: 'site', id: s.id, kindLabel: 'Live site', title: s.name, text: (s.count || 0) + ((s.count || 0) === 1 ? ' project runs here.' : ' projects run here.') + ' Select it to see them.' });
-      const el = document.createElement('a');
-      el.className = 'hwc-chip hwc-chip-site';
-      el.href = '#/live/' + encodeURIComponent(s.id);
-      el.tabIndex = -1;
-      el.innerHTML = '<span class="hwc-dot" aria-hidden="true"></span><span class="hwc-chip-name"></span><span class="hwc-chip-n">' + (s.count || 0) + '</span>';
-      el.querySelector('.hwc-chip-name').textContent = s.name;
-      this._addLabel(el, x, 10.5, z, { role: 'site', site: s });
-      this.siteObjs.set(s.id, { cap: lh.userData.cap, x, z, a, r, name: s.name });
-    });
-    const land = new THREE.Mesh(mergeGeometries(geos, false), this.propMat);
-    land.receiveShadow = true; land.castShadow = true;
-    this.props.add(land);
-    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(edges, 3));
-    this.props.add(new THREE.LineSegments(eg, this.edgeMat));
-    /* a ferry for every project that runs on a site, gliding over the table */
-    const trips = [];
-    this.towers.forEach((t) => {
-      if (t.type !== 'project' || t.item.retired) return;
-      (t.item.runs || []).forEach((id) => { const o = this.siteObjs.get(id); if (o) trips.push({ t, o, id }); });
-    });
-    if (!trips.length) return;
-    const boats = new THREE.InstancedMesh(P.boatGeometry(), this.propMat, trips.length);
-    trips.forEach((tr) => {
-      const k = trips.filter((x) => x.id === tr.id).indexOf(tr), side = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 2.2;
-      const nx = -Math.sin(tr.o.a), nz = Math.cos(tr.o.a);
-      tr.from = new THREE.Vector3(Math.cos(tr.o.a) * CAP * 0.5 + nx * side, 0.02, Math.sin(tr.o.a) * CAP * 0.5 + nz * side);
-      tr.to = new THREE.Vector3(tr.o.x - Math.cos(tr.o.a) * (tr.o.r + 2) + nx * side * 0.4, 0.02, tr.o.z - Math.sin(tr.o.a) * (tr.o.r + 2) + nz * side * 0.4);
-      tr.period = 20000 + unit(tr.t.item.key + tr.id, 'b') * 10000; tr.phase = unit(tr.t.item.key + tr.id, 'p');
-    });
-    boats.castShadow = true; boats.frustumCulled = false;
-    this.props.add(boats);
-    this._pickable(boats, { type: 'boats', trips });
-    this.movers.push({ kind: 'boats', o: boats, trips });
-  }
-  /* The selected project's site grows its cap a little, with a dashed route from its building. */
-  _lightSites(t) {
-    if (this.siteRoutes) { this.props.remove(this.siteRoutes); this.siteRoutes.geometry.dispose(); this.siteRoutes = null; }
-    if (!this.siteObjs) return;
-    const on = new Set(t && t.type === 'project' ? (t.item.runs || []) : []);
-    this.siteObjs.forEach((o, id) => { o.cap.userData.target = on.has(id) ? 1.35 : 1; });
-    if (!on.size) return;
-    const pts = [];
-    on.forEach((id) => {
-      const o = this.siteObjs.get(id);
-      if (!o) return;
-      const a = new THREE.Vector3(t.x, BASE + t.h, t.z), b = new THREE.Vector3(o.x, 8.5, o.z);
-      const mid = a.clone().lerp(b, 0.5); mid.y += 16;
-      const cv = new THREE.QuadraticBezierCurve3(a, mid, b).getPoints(40);
-      for (let i = 0; i < cv.length - 1; i++) pts.push(cv[i], cv[i + 1]);
-    });
-    if (!pts.length) return;
-    const g = new THREE.BufferGeometry().setFromPoints(pts);
-    this.siteRoutes = new THREE.LineSegments(g, this.routeMat);
-    this.siteRoutes.computeLineDistances();
-    this.props.add(this.siteRoutes);
-  }
 
-  /* ---- life in the town, all from the data ----
-     people: changes in the last 30 days, walking round their project's block
-     birds:  open issues and pull requests, gliding round the project's building
-     clouds: a project nobody has changed for over a year */
-  _buildLife() {
-    const projects = this.towers.filter((t) => t.type === 'project' && !t.item.retired);
-    const walkers = [];
-    projects.forEach((t) => {
-      const n = Math.min(t.item.recent || 0, 6);
-      if (!n) return;
-      const s = plotToSite(t.plot), c = [s.x, s.z];
-      const pts = t.plot.map((q) => { const dx = q[0] - c[0], dz = q[1] - c[1], L = Math.hypot(dx, dz) || 1; return [q[0] + dx / L * 0.75, q[1] + dz / L * 0.75]; });
-      const lens = [0];
-      for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; lens.push(lens[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
-      const loop = { pts, lens, total: lens[lens.length - 1] };
-      if (loop.total < 4) return;
-      for (let i = 0; i < n; i++) walkers.push({ t, loop, s: unit(t.item.key, 'w' + i), v: (0.5 + unit(t.item.key, 'v' + i) * 0.5) * (i % 2 ? 1 : -1), off: (unit(t.item.key, 'o' + i) - 0.5) * 0.5 });
-    });
-    if (walkers.length) {
-      const people = new THREE.InstancedMesh(P.personGeometry(), this.propMat, walkers.length);
-      people.castShadow = true; people.frustumCulled = false;
-      this.props.add(people);
-      this._pickable(people, { type: 'people', walkers });
-      this.movers.push({ kind: 'people', o: people, walkers });
-    }
-    const flock = [];
-    projects.forEach((t) => { for (let i = 0; i < Math.min(t.item.issues || 0, 5); i++) flock.push({ t, i, n: Math.min(t.item.issues, 5), sp: 0.7 + unit(t.item.key, 'bs' + i) * 0.5 }); });
-    if (flock.length) {
-      const birds = new THREE.InstancedMesh(P.birdGeometry(), this.propMat2, flock.length);
-      birds.frustumCulled = false;
-      this.props.add(birds);
-      this._pickable(birds, { type: 'birds', flock });
-      this.movers.push({ kind: 'birds', o: birds, flock });
-    }
-    projects.filter((t) => t.item.stale).forEach((t) => {
-      const cl = new THREE.Mesh(P.cloudGeometry(hash32(t.item.key) % 997), this.propMat);
-      cl.scale.setScalar(0.32);
-      const y = BASE + t.h + 7;
-      cl.position.set(t.x, y, t.z);
-      cl.castShadow = true;
-      this.props.add(cl);
-      t.extras.push(cl);
-      const when = t.item.lastChange ? new Date(t.item.lastChange).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : 'over a year ago';
-      this._pickable(cl, { type: 'project', main: t, kindLabel: 'A cloud', title: t.item.name, text: 'Nobody has changed it for over a year. The last change was in ' + when + '.' });
-      this.movers.push({ kind: 'cloud', o: cl, x: t.x, z: t.z, y, ph: unit(t.item.key, 'c') * 6 });
-    });
-  }
-  _stepMovers(now, dt) {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1);
-    this.movers.forEach((mv) => {
-      if (mv.kind === 'cloud') {
-        mv.o.position.set(mv.x + Math.sin(now * 0.00018 + mv.ph) * 1.2, mv.y + Math.sin(now * 0.0004 + mv.ph) * 0.25, mv.z + Math.cos(now * 0.00015 + mv.ph) * 1.2);
-      } else if (mv.kind === 'boats') {
-        mv.trips.forEach((tr, i) => {
-          const k = ((now / tr.period) + tr.phase) % 1, back = k > 0.5, u = back ? (1 - k) * 2 : k * 2;
-          p.lerpVectors(tr.from, tr.to, easeInOut(u));
-          const dx = (tr.to.x - tr.from.x) * (back ? -1 : 1), dz = (tr.to.z - tr.from.z) * (back ? -1 : 1);
-          q.setFromAxisAngle(YAXIS, Math.atan2(-dz, dx)); s.set(1.3, 1.3, 1.3);
-          m.compose(p, q, s); mv.o.setMatrixAt(i, m);
-        });
-        mv.o.instanceMatrix.needsUpdate = true;
-        mv.o.boundingSphere = null;
-      } else if (mv.kind === 'birds') {
-        mv.flock.forEach((b, i) => {
-          const t = b.t, a = now * 0.00028 * b.sp + (b.i / b.n) * Math.PI * 2, r = t.w * 0.7 + 2.5 + (b.i % 2) * 1.2;
-          p.set(t.x + Math.cos(a) * r, BASE + t.h + 3 + Math.sin(now * 0.0007 + b.i) * 0.7 + b.i * 0.4, t.z + Math.sin(a) * r);
-          q.setFromAxisAngle(YAXIS, -a);
-          s.set(0.9, 0.45 + Math.abs(Math.sin(now * 0.0035 * b.sp + b.i * 1.3)) * 0.55, 0.9);   /* slow, uneven wingbeats */
-          m.compose(p, q, s); mv.o.setMatrixAt(i, m);
-        });
-        mv.o.instanceMatrix.needsUpdate = true;
-        mv.o.boundingSphere = null;
-      } else if (mv.kind === 'people') {
-        mv.walkers.forEach((w, i) => {
-          const L = w.loop;
-          w.s = (w.s + (w.v * dt) / L.total + 1) % 1;
-          const d = w.s * L.total;
-          let k = 1; while (k < L.lens.length - 1 && L.lens[k] < d) k++;
-          const a = L.pts[k - 1], b = L.pts[k % L.pts.length], f = (d - L.lens[k - 1]) / Math.max(1e-6, L.lens[k] - L.lens[k - 1]);
-          const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1;
-          p.set(a[0] + dx * f - dz / len * w.off, BASE - 0.06, a[1] + dz * f + dx / len * w.off);
-          q.setFromAxisAngle(YAXIS, Math.atan2(dx * Math.sign(w.v), dz * Math.sign(w.v)));
-          s.set(1.2, 1.2, 1.2);
-          m.compose(p, q, s); mv.o.setMatrixAt(i, m);
-        });
-        mv.o.instanceMatrix.needsUpdate = true;
-        mv.o.boundingSphere = null;
-      }
-    });
-  }
 
   /* ---- inside a project: folders are blocks, files are buildings ---- */
   _plateFor(n) { return clamp(Math.sqrt(Math.max(1, n)) * 5.4, 72, 240); }
@@ -1823,6 +1396,19 @@ export class City {
   }
   _placeHoodLabel(d) {
     if (!d.label_) return;
+    if (d.town) {
+      /* in the town: at its stop on the road, or moved in toward its plots until the whole label fits */
+      const D = d.town, v = new THREE.Vector3(), el = d.label_.element;
+      const w = (el.offsetWidth || d.label_.userData.ew || 170) / 2 + 6, h = (el.offsetHeight || 28) / 2 + 4;
+      for (const k of [0, 0.3, 0.55, 0.8]) {
+        const x = D.at[0] + (D.target[0] - D.at[0]) * k, z = D.at[1] + (D.target[1] - D.at[1]) * k;
+        v.set(x, 0.4, z).project(this.camera);
+        const sx = (v.x + 1) / 2 * this._w, sy = (1 - v.y) / 2 * this._h;
+        if (v.z < 1 && sx - w > -4 && sx + w < this._w + 4 && sy - h > -4 && sy + h < this._h + 4) { d.label_.position.set(x, 0.4, z); return; }
+      }
+      d.label_.position.set(D.at[0], 0.4, D.at[1]);
+      return;
+    }
     const cam = this.camera.position, tg = this.controls.target;
     let vx = cam.x - tg.x, vz = cam.z - tg.z;
     const L = Math.hypot(vx, vz) || 1; vx /= L; vz /= L;
@@ -1904,7 +1490,8 @@ export class City {
         if (this.filter && pool.length <= 12) near.forEach(([t]) => bl.push(t.label));
         else near.slice(0, K).forEach(([t, dd]) => { if (dd < CAP * 0.5) bl.push(t.label); });
         const hubs = (this.hubLabels || []).slice().sort((a, b) => b.userData.count - a.userData.count);
-        if (dist < CAP * 2.2) want.push(...bl, ...hubs, ...hoodList, ...sites); else want.push(...hubs, ...hoodList, ...bl, ...sites);
+        /* in the town the stretches of road and the old lanes are named first: they are how it reads */
+        if (dist < CAP * 2.2 && !this.town) want.push(...bl, ...hubs, ...hoodList, ...sites); else want.push(...hubs, ...hoodList, ...bl, ...sites);
         this._shown = this._declutter(want);
       }
       (this.hubLabels || []).forEach((o) => this._setA(o, this._shown.has(o) ? 1 : 0));
@@ -1959,35 +1546,59 @@ export class City {
   select(key, fly = true) {
     if (this.tour || this.ride) this.stopTour(true), this.h.onTour(null);
     const t = this.towers.find((x) => x.type === 'project' && x.item.key === key) || null;
-    this.hoodSel = null; this.focusAt = null;
+    this.hoodSel = null; this.focusAt = null; this.hoodHint = new Set();
     this._setSelected(t);
     if (!t) { this.h.onSelect(null); return; }
-    if (fly) this._flyTo(new THREE.Vector3(t.x, BASE + t.h * 0.45, t.z), Math.max(56, t.h * 3.6 + 34), 2400);
+    if (fly) { if (t.town) this._flyToTown(t); else this._flyTo(new THREE.Vector3(t.x, BASE + t.h * 0.45, t.z), Math.max(56, t.h * 3.6 + 34), 2400); }
     this.h.onSelect({ type: 'project', key });
   }
   selectHood(id) {
+    if (this.tour || this.ride) this.stopTour(true), this.h.onTour(null);
     const d = this.districts.find((x) => x.hood && x.hood.id === id);
+    if (this.town && !d) {
+      /* a category: its projects stand in several districts, so it lights them all and frames them */
+      const hits = this.towers.filter((t) => t.town && (t.item.category || '_none') === id);
+      if (!hits.length) return;
+      this._setSelected(null);
+      this.hoodSel = id; this.focusAt = null; this.hoodHint = new Set(hits.map((t) => t.item.key));
+      this.userMoved = true;
+      this._frameTowers(hits);
+      this.h.onSelect({ type: 'hood', id });
+      return;
+    }
     if (!d) return;
     this._setSelected(null);
-    this.hoodSel = id; this.focusAt = null;
-    this._flyTo(new THREE.Vector3(d.cx, 4, d.cz), Math.max(110, d.radius * 6.5), 2600);
+    this.hoodSel = id; this.focusAt = null; this.hoodHint = new Set(d.towers.map((t) => t.item.key));
+    if (d.town) { this.userMoved = true; this._flyTo(new THREE.Vector3(d.town.target[0], 0, d.town.target[1]), d.town.dist, 2600, true); }
+    else this._flyTo(new THREE.Vector3(d.cx, 4, d.cz), Math.max(110, d.radius * 6.5), 2600);
     this.h.onSelect({ type: 'hood', id });
+  }
+  _frameTowers(list) {
+    const box = new THREE.Box3();
+    list.forEach((t) => {
+      const r = t.P ? t.P * 0.6 : t.w;
+      box.expandByPoint(new THREE.Vector3((t.px ?? t.x) - r, 0, (t.pz ?? t.z) - r));
+      box.expandByPoint(new THREE.Vector3((t.px ?? t.x) + r, t.h, (t.pz ?? t.z) + r));
+    });
+    const c = box.getCenter(new THREE.Vector3()); c.y = 0;
+    this._flyTo(c, Math.max(box.getSize(new THREE.Vector3()).length() * 0.5, 30) * 3.2, 2400, true);
   }
   _selectFile(file) {
     const path = file.path || file.p, size = file.size != null ? file.size : file.s;
     this.h.onSelect({ type: 'file', repo: this.level.repo, path, name: path.split('/').pop(), size, sizeText: fmtBytes(size), typeLabel: fileTypeLabel(path) });
   }
-  clearSelection() { this._setSelected(null); this.hoodSel = null; this.focusAt = null; if (!this.tour) this.tourRing = false; this.h.onSelect(null); }
+  clearSelection() { this._setSelected(null); this.hoodSel = null; this.focusAt = null; this.hoodHint = new Set(); if (!this.tour) this.tourRing = false; this.h.onSelect(null); }
   _setSelected(t) {
     if (this.selected && this.selected !== t) { this.selected.litTarget = 0; if (this.selected.label) this.selected.label.element.classList.remove('is-sel'); }
     this.selected = t;
     this._shown = null;
     if (t) {
       t.litTarget = 2; t.delay = 0;
-      this._ringAt(t.x, t.z, t.w * 0.82 + 1.6);
+      if (t.town) { if (!this.tourRing) this.ringTarget = 0; }       /* the town draws its own ring, round the lot */
+      else this._ringAt(t.x, t.z, t.w * 0.82 + 1.6);
       if (t.label) t.label.element.classList.add('is-sel');
     } else if (!this.tourRing) this.ringTarget = 0;
-    if (this.level.kind === 'estate') { this._lightSites(t); this._linkSel(t); }
+    if (this.level.kind === 'estate') this._linkSel(t);
     this._previewPick();
   }
   _ringAt(x, z, r) {
@@ -2060,7 +1671,7 @@ export class City {
       const out = !!set && !(t.type === 'project' ? set[t.item.key] : set[t.main ? t.main.item.key : '']);
       t.sinkTarget = out ? 1 : 0;
       t.sinkAt = now + (animate && !REDUCED.matches ? unit(String(key), 'sink') * 400 : 0);
-      if (!animate || REDUCED.matches) { t.sink = t.sinkTarget; t.sinkE = t.sink; }
+      if (!animate || REDUCED.matches) { t.sink = t.sinkTarget; t.sinkE = t.sink; if (t.town && this.town) this.town.setSink(t.item.key, t.sinkE); }
     });
     this.districts.forEach((d) => {
       if (!d.label_) return;
@@ -2077,6 +1688,7 @@ export class City {
     const projects = this.towers.filter((t) => t.type === 'project');
     const hits = projects.filter((t) => !this.filter || this.filter[t.item.key]);
     if (!hits.length || hits.length === projects.length) return;
+    if (this.town) { this.userMoved = true; this._frameTowers(hits); return; }
     const box = new THREE.Box3();
     hits.forEach((t) => {
       box.expandByPoint(new THREE.Vector3(t.x - t.w, 0, t.z - t.w));
@@ -2101,7 +1713,7 @@ export class City {
     this._clearLinks();
     const plats = this.platforms;
     if (!plats.length) return;
-    const R = this.plate * 0.5, Y = MAX_H * 1.4;
+    const R = this.plate * 0.5, Y = this.town ? Math.max(MAX_H * 1.4, ...this.towers.map((t) => t.h)) + 14 : MAX_H * 1.4;   /* above the tallest roof */
     const hubs = plats.map((p, i) => {
       const a = (i / plats.length) * Math.PI * 2 - Math.PI / 2;
       return { ...p, pos: new THREE.Vector3(Math.cos(a) * R, Y + (i % 2) * 7, Math.sin(a) * R), count: 0 };
@@ -2166,6 +1778,7 @@ export class City {
 
   /* ================= tours: the town's collections, one by one ================= */
   collections() {
+    if (this.town && this.level.kind === 'estate') return this._townCollections();
     const out = { statues: [], stones: [], columns: [], gardens: [], demos: [], ruins: [], sites: [], cranes: [], clouds: [] };
     const seen = new Set();
     this.pickables.forEach((m) => {
@@ -2190,7 +1803,40 @@ export class City {
     });
     return out;
   }
+  /* The town's tours: one list of projects for each, in the order they stand along the road. Each stop
+     says what is on that plot in the town's own words (its notes), so a tour never claims more than
+     the plot shows. */
+  _townCollections() {
+    const out = { demos: [], live: [], building: [], fix: [], quiet: [], ruins: [] };
+    const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+    this.towers.forEach((t) => {
+      if (!t.town) return;
+      const r = t.repo, notes = this.town.notes(t.item.key).map((n) => (Array.isArray(n) ? n[1] : n));
+      const said = (re) => notes.filter((n) => re.test(n));
+      const it = { pos: new THREE.Vector3(t.px, t.h * 0.5, t.pz), title: t.item.name, main: t, size: Math.max(12, t.P) };
+      const one = (re) => { const n = said(re)[0]; return n ? cap(n) + '.' : ''; };
+      if (one(/^Bus stop/)) out.demos.push({ ...it, kindLabel: 'A demo to try', text: one(/^Bus stop/) });
+      if (!t.retired && one(/^A tourist/)) out.live.push({ ...it, kindLabel: 'Live', text: one(/^A tourist/) });
+      if (r.status === 'in-progress' && one(/scaffold|crane|still being built/i)) out.building.push({ ...it, kindLabel: 'In progress', text: one(/scaffold|crane|still being built/i) });
+      const fires = said(/^Brazier/);
+      if (fires.length) out.fix.push({ ...it, kindLabel: fires.length === 1 ? 'Something to fix' : fires.length + ' things to fix', text: fires.map(cap).join('. ') + '.' });
+      if (!t.retired && t.item.stale && one(/^Shuttered windows/)) out.quiet.push({ ...it, kindLabel: 'Quiet for a year', text: one(/^Shuttered windows/) });
+      if (t.retired) out.ruins.push({ ...it, kindLabel: 'Retired', text: one(/zombie/) || 'Retired: down its old lane, its lot gone to dirt.' });
+    });
+    return out;
+  }
+  /* One project in the town, as the page's panel shows it: its facts, where it stands, and its notes. */
+  townInfo(key) {
+    const t = this.townByName && this.townByName.get(key);
+    if (!t || !this.town) return null;
+    return { repo: t.repo, district: t.district ? t.district.label : '', retired: !!t.retired, notes: this.town.notes(key) };
+  }
   tourCounts() {
+    if (this.town && this.level.kind === 'estate') {
+      const c = this._townCollections(), out = { line: this.cable ? (this.cable.stops || this.cable.stopU.length) : 0 };
+      Object.keys(c).forEach((k) => { out[k] = c[k].length; });
+      return out;
+    }
     const c = this.collections();
     return { sculptures: c.statues.length + c.stones.length, columns: c.columns.length, demos: c.demos.length, gardens: c.gardens.length,
       ruins: c.ruins.length, sites: c.sites.length, clouds: c.clouds.length, line: this.cable ? this.cable.stopU.length : 0 };
@@ -2209,6 +1855,7 @@ export class City {
     const c = this.collections();
     let list = kind === 'sculptures' ? c.statues.concat(c.stones) : (c[kind] || []);
     if (!list.length) return false;
+    if (this.town) { list.sort((a, b) => this.towers.indexOf(a.main) - this.towers.indexOf(b.main)); this.tour = { kind, list, i: -1, t0: 0, paused: false }; this.tourStep(1); return true; }
     /* a path, not a jumble: start nearest the view and always go on to the nearest next one */
     const tg = this.controls.target, path = [];
     let here = new THREE.Vector3(tg.x, 0, tg.z);
@@ -2229,6 +1876,13 @@ export class City {
     T.t0 = performance.now();
     const it = T.list[T.i];
     this.userMoved = true;
+    if (this.town && it.main) {          /* in the town every stop is a project: select it and see it clear of its neighbours */
+      this._setSelected(it.main); this.focusAt = null; this.hoodHint = new Set();
+      this.h.onSelect({ type: 'project', key: it.main.item.key });
+      this._flyToTown(it.main, 2200);
+      this._tourNotify();
+      return;
+    }
     if (it.main && (T.kind === 'demos' || T.kind === 'ruins')) {
       this._setSelected(it.main); this.focusAt = null;
       this.h.onSelect({ type: 'project', key: it.main.item.key });
@@ -2271,6 +1925,20 @@ export class City {
   searchThings(q) {
     q = String(q || '').toLowerCase().trim();
     if (q.length < 2) return [];
+    if (this.town && this.level.kind === 'estate') {
+      /* every note in the town: "Wind turbine: styled with Tailwind" is found by "tailwind" */
+      const out = [];
+      this.towers.forEach((t) => {
+        if (!t.town) return;
+        this.town.notes(t.item.key).forEach((n) => {
+          const [sec, text] = Array.isArray(n) ? n : ['Around it', n];
+          if ((sec + ' ' + text + ' ' + t.item.name).toLowerCase().indexOf(q) < 0) return;
+          const cut = text.indexOf(': ');
+          out.push({ kindLabel: cut > 0 && cut < 60 ? text.slice(0, cut) : sec, title: t.item.name, text: cut > 0 && cut < 60 ? text.slice(cut + 2) : text, main: t, town: true });
+        });
+      });
+      return out.slice(0, 60);
+    }
     const out = [], seen = new Set();
     this.pickables.forEach((m) => {
       const r = m.userData.ref;
@@ -2287,6 +1955,7 @@ export class City {
   focusThing(r) {
     if (!r) return;
     this.stopTour(true);
+    if (r.town && r.main) { this.select(r.main.item.key); return; }
     const pos = new THREE.Vector3();
     if (r.tower) pos.set(r.tower.x, BASE + r.tower.h * 0.5, r.tower.z);
     else if (r.at) pos.copy(r.at);
@@ -2305,32 +1974,43 @@ export class City {
   /* Measure, don't estimate: project the town's rim, the tallest buildings and (with Connections
      on) the tools in the air, then move the camera until they fill the stage, centred. */
   _frame() {
-    /* on a wide stage the live sites' islands are in the picture too; on a narrow one, the town fills it */
-    const wide = (this._w || 1) / (this._h || 1) >= 1.1;
-    const pts = [], R = this.plate * (this.level.kind === 'estate' && this.sites.length && wide ? 0.74 : 0.5);
-    for (let i = 0; i < 32; i++) {
+    const pts = [], R = this.plate * 0.5;
+    if (this.town && this.level.kind === 'estate') this.town.placed.forEach((p) => { const r = p.P * 0.6; [[-r, -r], [r, -r], [r, r], [-r, r]].forEach(([a, b]) => pts.push(new THREE.Vector3(p.x + a, 0, p.z + b))); });
+    else for (let i = 0; i < 32; i++) {
       const a = (i / 32) * Math.PI * 2, x = Math.cos(a) * R, z = Math.sin(a) * R;
       pts.push(new THREE.Vector3(x, 0, z));
     }
     this.towers.slice().sort((a, b) => b.h - a.h).slice(0, 80)
       .forEach((t) => pts.push(new THREE.Vector3(t.x, BASE + t.h, t.z)));
     (this.hubLabels || []).forEach((o) => pts.push(o.position.clone().setY(o.position.y + 4)));
-    const cam = this.camera.clone(), v = new THREE.Vector3(), up = new THREE.Vector3();
+    const cam = this.camera.clone(), v = new THREE.Vector3(), up = new THREE.Vector3(), side = new THREE.Vector3();
     const tanV = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     const target = new THREE.Vector3(0, 0, 0);
     let dist = this.plate * 4;
+    const vd = this._viewDir();
     for (let k = 0; k < 6; k++) {
-      cam.position.copy(target).addScaledVector(VIEW_DIR, dist);
+      cam.position.copy(target).addScaledVector(vd, dist);
       cam.lookAt(target);
       cam.updateMatrixWorld(true);
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       pts.forEach((p) => { v.copy(p).project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); });
       up.setFromMatrixColumn(cam.matrixWorld, 1);
       target.y += ((y0 + y1) / 2) * tanV * dist / Math.max(0.3, up.y);
+      if (vd !== VIEW_DIR) {                                       /* the portrait view: centre it side to side too */
+        side.setFromMatrixColumn(cam.matrixWorld, 0);
+        target.addScaledVector(side, ((x0 + x1) / 2) * tanV * cam.aspect * dist);
+      }
       dist *= Math.max(Math.max(-x0, x1) / 0.92, ((y1 - y0) / 2) / 0.84);
     }
     this.controls.maxDistance = Math.max(200, dist * 1.7);       /* zoomed out, the town still fills a good part of the stage */
     return { target, dist: clamp(dist, this.controls.minDistance, this.controls.maxDistance) };
+  }
+  /* The usual view looks from the south-west, and the town's road runs across the screen. On a tall,
+     narrow stage (a phone) that leaves a thin band, so there the whole-town view turns a quarter round,
+     looks along the road and from higher up: the loop then runs up the screen and fills more of it. */
+  _viewDir() {
+    if (!this.town || this.level.kind !== 'estate' || (this._w || 1) / (this._h || 1) >= 0.8) return VIEW_DIR;
+    return PORTRAIT_DIR;
   }
   resetView(soft) {
     this.userMoved = false;
@@ -2347,7 +2027,7 @@ export class City {
   _flyTo(target, dist, ms, standard, look, ease) {
     let dir = this.camera.position.clone().sub(this.controls.target).normalize();
     if (look) dir = look.clone();
-    else if (standard || !isFinite(dir.x)) dir = VIEW_DIR.clone();
+    else if (standard || !isFinite(dir.x)) dir = this._viewDir().clone();
     if (dir.y < 0.3) { dir.y = 0.5; dir.normalize(); }
     this.flight = {
       t0: performance.now(), ms: REDUCED.matches ? 1 : (ms || 2400), ease: ease || ((t) => pulse(t, 0.015)),
@@ -2381,8 +2061,9 @@ export class City {
     this._shown = null;
     this.controls.enabled = false;
     this.flight = null;
-    this.camera.position.set(spot.x, BASE + WALK_EYE, spot.z);
-    this.camera.lookAt(t.x, BASE + WALK_EYE + 1, t.z);
+    const eye = this._eye();
+    this.camera.position.set(spot.x, eye, spot.z);
+    this.camera.lookAt(t.x, eye + 1, t.z);
     this.camera.near = 0.3; this.camera.updateProjectionMatrix();
     document.addEventListener('keydown', this._onKey);
     document.addEventListener('keyup', this._onKey);
@@ -2418,6 +2099,7 @@ export class City {
   }
   _blocked(x, z, pad) {
     for (const t of this.towers) {
+      if (t.sinkTarget) continue;
       const half = t.w * 0.5 + pad;
       if (Math.abs(x - t.x) < half && Math.abs(z - t.z) < half) return true;
     }
@@ -2440,8 +2122,9 @@ export class City {
     if (!this._blocked(p.x, p.z + step.z, 0.6)) p.z += step.z;
     const lim = this.plate * 0.5, d = Math.hypot(p.x, p.z);
     if (d > lim) { p.x *= lim / d; p.z *= lim / d; }
-    p.y = BASE + WALK_EYE;
+    p.y = this._eye();
   }
+  _eye() { return this.town && this.level.kind === 'estate' ? 0.35 + TOWN_EYE : BASE + WALK_EYE; }
 
   /* ================= interaction ================= */
   _bind() {
@@ -2554,6 +2237,14 @@ export class City {
     else if (ref && ref.type === 'people') { const w = ref.walkers[h.inst]; if (w) { kind = 'A recent change'; title = w.t.item.name; text = 'Each person is a change made in the last 30 days. ' + w.t.item.recent + (w.t.item.recent === 1 ? ' change' : ' changes') + ' here.'; } }
     else if (ref && ref.type === 'birds') { const b = ref.flock[h.inst]; if (b) { kind = 'Open issues'; title = b.t.item.name; text = b.t.item.issues + (b.t.item.issues === 1 ? ' issue or pull request is' : ' issues or pull requests are') + ' open. Each bird is one.'; } }
     else if (ref && ref.type === 'boats') { const tr = ref.trips[h.inst]; if (tr) { kind = 'Ferry to a live site'; title = tr.t.item.name; text = 'It runs at ' + tr.o.name + '.'; } }
+    else if (ref && ref.type === 'town') {
+      /* the part's own note ("Brazier: something to fix (...)"), else the project itself */
+      const n = ref.note, line = Array.isArray(n) ? n[1] : n, cut = line ? line.indexOf(': ') : -1;
+      title = t.item.name;
+      if (line && cut > 0 && cut < 70) { kind = line.slice(0, cut); text = line.slice(cut + 2); text = text.charAt(0).toUpperCase() + text.slice(1); }
+      else if (line) { kind = Array.isArray(n) ? n[0] : ''; text = line; }
+      else { kind = t.retired ? 'Retired: no longer in use' : (t.item.kindLabel || 'Project') + (t.item.demo ? ' · demo to try' : ''); text = t.item.tagline || ''; }
+    }
     else if (ref) { kind = ref.kindLabel || ''; title = ref.title || ''; text = ref.text || ''; }
     else if (file) { kind = fileTypeLabel(file.file.p) + ' file · ' + fmtBytes(file.file.s); title = t.item.name; text = file.file.p; }
     else if (t && t.type === 'project') { kind = t.item.retired ? 'Retired: no longer in use' : (t.item.kindLabel || 'Project') + (t.item.demo ? ' · demo to try' : ''); title = t.item.name; text = t.item.tagline || ''; }
@@ -2577,8 +2268,16 @@ export class City {
     const meshes = [];
     this.batches.forEach((b) => meshes.push(b.mesh));
     this.pickables.forEach((m) => { if (m.visible && m.parent) meshes.push(m); });
+    if (this.town && this.town.world.parent) this.town.pickables.forEach((m) => meshes.push(m));
     const hit = this.raycaster.intersectObjects(meshes, false)[0];
     if (!hit) { this._setHover(null); return; }
+    const tw = hit.object.userData.town;
+    if (tw) {
+      const t = this.townByName && this.townByName.get(tw.plot);
+      if (!t || t.sinkTarget) { this._setHover(null); return; }
+      this._setHover({ tower: t, ref: { type: 'town', main: t, note: tw.note, car: !!tw.car }, inst: tw.note });
+      return;
+    }
     const ref = hit.object.userData.ref;
     if (ref) {
       if (ref.type === 'flags') { const spot = ref.spots[hit.instanceId]; this._setHover({ tower: spot ? spot.t : null, ref: { type: 'flags', spot }, inst: hit.instanceId }); return; }
@@ -2715,12 +2414,12 @@ export class City {
     }
     this._last = now;
     if (!this.walking) {
-      const tg = this.controls.target, lim = this.plate * 0.82, d = Math.hypot(tg.x, tg.z);   /* the islands are inside it */
+      const tg = this.controls.target, lim = this.plate * 0.82, d = Math.hypot(tg.x, tg.z);
       if (d > lim) { tg.x *= lim / d; tg.z *= lim / d; }
       if (!this.ride) this.controls.update();
       /* the lowest view is street level: never under the table */
       if (tg.y < 0) tg.y = 0;
-      const floor = BASE + WALK_EYE;
+      const floor = this._eye();
       if (this.camera.position.y < floor) this.camera.position.y = floor;
     }
     for (let i = this.later.length - 1; i >= 0; i--) if (now >= this.later[i].at) { const j = this.later.splice(i, 1)[0]; j.fn(); }
@@ -2728,8 +2427,8 @@ export class City {
     if (!REDUCED.matches) {
       this.uniforms.uTime.value = now / 1000;
       this.swings.forEach((s) => { s.o.rotation.y = s.base + Math.sin(now * 0.00022 + s.ph) * 0.4; });   /* a crane's jib swings slowly, back and forth */
-      this._stepMovers(now, dt);
     }
+    this._stepTown(now, dt);
     this._stepLine(now);
     this._stepBot(now, dt);
     for (let i = this.anims.length - 1; i >= 0; i--) {
@@ -2738,7 +2437,6 @@ export class City {
       a.o.scale.copy(a.o.userData.full).multiplyScalar(Math.max(0.001, backOut(k)));
       if (k >= 1) { a.o.scale.copy(a.o.userData.full); this.anims.splice(i, 1); }
     }
-    if (this.siteObjs) this.siteObjs.forEach((o) => { const tgt = o.cap.userData.target || 1, s = o.cap.scale.x; if (Math.abs(tgt - s) > 0.002) o.cap.scale.setScalar(REDUCED.matches ? tgt : s + (tgt - s) * (1 - Math.exp(-dt / 0.2))); });
     const rt = (this.selected || this.tourRing) ? this.ringTarget : 0;
     this.ringA += (rt - this.ringA) * (REDUCED.matches ? 1 : 1 - Math.exp(-dt / 0.2));
     this.ringMat.opacity = 0.28 * this.ringA; this.dashMat.opacity = 0.3 * this.ringA;
@@ -2759,6 +2457,8 @@ export class City {
     this.jobs = [];
     this._propFiles = 0;
     this._clearLinks();
+    if (this.town && this.town.world.parent) this.town.world.parent.remove(this.town.world);   /* kept for when you come back out */
+    this.townByName = null; this.hoodHint = new Set(); this.keyHint = new Set();
     this.batches.forEach((b) => { this.rig.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.dispose(); });
     this.batches.clear();
     if (this.ground) { this.rig.remove(this.ground); this.ground.geometry.dispose(); this.ground = null; }
@@ -2780,7 +2480,7 @@ export class City {
     this.labels.forEach((o) => { this.rig.remove(o); if (o.element.parentNode) o.element.remove(); });
     this.painters = this.painters.filter((p) => p.keep);
     this.districts = []; this.towers = []; this.labels = []; this.pickables = []; this.anims = []; this.swings = []; this.later = []; this.movers = []; this.roofs = [];
-    this.cable = null; this.trail = null; this.bot3 = null; this.swim = null; this.botMode = 'line'; this.botWant = ''; this.botTo = null; this.botLook = null; this.siteObjs = null; this.siteRoutes = null;
+    this.cable = null; this.trail = null; this.bot3 = null; this.swim = null; this.botMode = 'line'; this.botWant = ''; this.botTo = null; this.botLook = null;
     this.selected = null; this.hoodSel = null; this.hover = null; this._shown = null; this.focusAt = null;
     this.prev.t = null; this.prev.a = 0;
     this.ringTarget = 0; this.ringA = 0;

@@ -262,7 +262,7 @@ a.hwc-pill:hover { border-color: var(--accent); color: var(--accent); }
 }
 :root[data-theme="dark"] .hwc-bot { --hwc-bot-head: var(--bot-head-on-dark, #f2f0f8); }
 .hwc-bot.is-off, .hwc-bot.is-3d { opacity: 0; }
-.hwc-stage.is-boot .hwc-bot { z-index: 7; }
+.hwc-stage.is-boot .hwc-bot { z-index: 9; }
 .hwc-bot-in { width: 100%; height: 100%; }
 .hwc-bot .m-head path { fill: var(--hwc-bot-head); transition: fill .25s ease; }
 
@@ -296,4 +296,128 @@ body.hwc-full #toasts { z-index: 500; position: fixed; }
 @media (prefers-reduced-motion: reduce) {
   .hwc-panel { animation: none; }
   .hwc-stage, .hwc-gl, .hwc-chip, .hwc-eyebrow, .hwc-btn, .hwc-tip, .hwc-hint, .hwc-bot, .hwc-boot, .hwc-bot .m-head path { transition: none; }
+}
+
+/* ---------- the town (2026-12-14): reading every project, the panel's notes, and the key ---------- */
+/* the loading screen: everything being read and what is left, project by project */
+.hwc-boot.is-read { z-index: 8; justify-content: flex-start; align-items: stretch; text-align: left; padding: 14px; overflow: hidden; }
+.hwc-rd { width: min(760px, 100%); max-height: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; background: var(--card); border: 1px solid var(--line-role); border-radius: var(--r-card, 16px); box-shadow: var(--shadow-lg); padding: 16px 18px 14px; overflow: hidden; }
+.hwc-rd-h b { display: block; font-size: 18px; font-weight: 800; letter-spacing: -.02em; color: var(--text); margin-top: 2px; }
+.hwc-rd-h p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.hwc-rd-h .hwc-text { padding: 0; font-size: inherit; }
+.hwc-rd-eb, .hwc-rd-k { font: 800 10.5px/1.3 var(--font-sans); letter-spacing: .12em; text-transform: uppercase; color: var(--text-dim-aa); }
+.hwc-rd-eb { color: var(--accent); }
+.hwc-rd-say { margin: 0; font-size: 13.5px; font-weight: 700; color: var(--text); min-height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hwc-rd-say.is-wait { color: var(--warn); }
+.hwc-rd-say.is-bad { color: var(--bad); white-space: normal; }
+.hwc-rd-big { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.hwc-rd-big li { display: grid; grid-template-columns: 150px 1fr minmax(120px, auto); align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-2); }
+.hwc-rd-big li span:first-child { font-weight: 700; color: var(--text); }
+.hwc-rd-big em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.hwc-rd-bar { display: block; height: 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line-role); overflow: hidden; }
+.hwc-rd-bar i { display: block; height: 100%; border-radius: 999px; background: var(--grad-bar); transition: width .3s ease; }
+.hwc-rd-stats { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12.5px; }
+.hwc-rd-stats div { display: flex; gap: 6px; }
+.hwc-rd-stats dt { font-weight: 700; color: var(--text); }
+.hwc-rd-stats dd { margin: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.hwc-rd-found { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: 12.5px; color: var(--text-2); }
+.hwc-rd-found b { color: var(--text); font-variant-numeric: tabular-nums; }
+.hwc-rd-list { list-style: none; margin: 0; padding: 0 4px 0 0; flex: 1 1 auto; min-height: 80px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 4px; align-content: start; }
+.hwc-rd-list li { border: 1px solid var(--line-role); border-radius: 12px; padding: 6px 10px; font-size: 12.5px; color: var(--text-2); }
+.hwc-rd-list li.is-reading, .hwc-rd-list li.is-checking { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-role)); }
+.hwc-rd-list li.is-queued { opacity: .7; }
+.hwc-rd-r1 { display: flex; align-items: center; gap: 8px; }
+.hwc-rd-r1 b { color: var(--text); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hwc-rd-lock { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 700; color: var(--text-dim-aa); }
+.hwc-rd-lock .hwc-ico { width: 12px; height: 12px; }
+.hwc-rd-st { margin-left: auto; flex: none; font-weight: 700; font-size: 12px; color: var(--text-dim-aa); }
+li.is-reading .hwc-rd-st, li.is-checking .hwc-rd-st { color: var(--accent); }
+li.is-done .hwc-rd-st, li.is-unchanged .hwc-rd-st { color: var(--green-d); }
+li.is-partial .hwc-rd-st, li.is-skipped .hwc-rd-st { color: var(--warn); }
+li.is-failed .hwc-rd-st { color: var(--bad); }
+:root[data-theme="dark"] li.is-done .hwc-rd-st, :root[data-theme="dark"] li.is-unchanged .hwc-rd-st { color: var(--good); }
+.hwc-rd-r2, .hwc-rd-r3 { margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hwc-rd-r3 { color: var(--text-dim-aa); }
+.hwc-rd-now { color: var(--text); }
+.hwc-rd-steps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.hwc-rd-step { font-size: 11.5px; font-weight: 650; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-role); color: var(--text-dim-aa); font-variant-numeric: tabular-nums; }
+.hwc-rd-step.is-on { border-color: var(--accent); color: var(--accent); }
+.hwc-rd-step.is-ok { color: var(--text-2); background: var(--surface-2); }
+.hwc-rd-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.hwc-rd-act small { font-size: 12px; color: var(--text-dim-aa); }
+
+/* the panel: what was read, and everything on the plot */
+.hwc-cp-facts { margin: 14px 0 0; display: grid; gap: 3px; font-size: 12.5px; }
+.hwc-cp-facts div { display: grid; grid-template-columns: 84px 1fr; gap: 8px; }
+.hwc-cp-facts dt { font-weight: 700; color: var(--text); }
+.hwc-cp-facts dd { margin: 0; color: var(--text-2); }
+.hwc-cp-notes { margin-top: 12px; border-top: 1px solid var(--line-role); padding-top: 8px; }
+.hwc-cp-notes summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--text); }
+.hwc-cp-notes h4 { margin: 10px 0 2px; font: 800 10.5px/1.3 var(--font-sans); letter-spacing: .12em; text-transform: uppercase; color: var(--text-dim-aa); }
+.hwc-cp-notes ul { margin: 0; padding-left: 16px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+.hwc-cp-notes li { margin: 2px 0; }
+
+/* the town's key: sections, a picture of each thing, what it means and how many have it */
+.hwc-key { --road: #e6e3ee; --line-solid: #e1dfe7; --dim: var(--text-dim-aa); }
+:root[data-theme="dark"] .hwc-key { --road: #262035; --line-solid: #3a3646; }
+.hwc-key.is-town details[open] { width: min(460px, calc(100vw - 48px)); }
+.hwc-tk { display: flex; flex-direction: column; max-height: min(62vh, 560px); margin-top: 8px; }
+.hwc-tk-head b { display: block; font-size: 15px; font-weight: 800; letter-spacing: -.02em; color: var(--text); }
+.hwc-tk-head p { margin: 2px 0 8px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+.hwc-tk-head input { width: 100%; font: 600 13px var(--font-sans); color: var(--text); background: var(--surface); border: 1px solid var(--line-role); border-radius: 999px; padding: 7px 12px; }
+.hwc-tk-head input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.hwc-tk-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 4px; }
+.hwc-tk-tabs button { font: 650 12px var(--font-sans); color: var(--text-2); background: var(--surface-2); border: 1px solid var(--line-role); border-radius: 999px; padding: 3px 10px; cursor: pointer; transition: border-color .18s ease, color .18s ease; }
+.hwc-tk-tabs button:hover, .hwc-tk-tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.hwc-tk-list { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.hwc-tk-list h4 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 8px 4px 2px; font-size: 13px; font-weight: 800; color: var(--text); background: var(--card); }
+.hwc-tk-intro { margin: 0 4px 4px; font-size: 12px; color: var(--text-dim-aa); }
+.hwc-tk-item { display: grid; grid-template-columns: 56px 1fr auto; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 5px 6px; border: 1px solid transparent; border-radius: 14px; background: none; font: inherit; color: var(--text-2); cursor: pointer; transition: border-color .18s ease, background-color .18s ease; }
+.hwc-tk-item:hover, .hwc-tk-item.is-on { background: var(--surface-2); }
+.hwc-tk-item.is-on { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.hwc-tk-item.is-none { opacity: .55; cursor: default; }
+.hwc-tk-item.is-none:hover { background: none; }
+.hwc-tk-pic { width: 56px; height: 56px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-role); display: grid; place-items: center; overflow: hidden; }
+.hwc-tk-pic img { width: 56px; height: 56px; object-fit: contain; display: block; }
+.hwc-tk-pic svg { width: 52px; height: 52px; }
+.hwc-tk-pic.is-glyph svg { width: 30px; height: 30px; fill: var(--text); opacity: .8; }
+.hwc-tk-pic.is-empty::after { content: ""; width: 10px; height: 25px; border-radius: 999px; background: var(--mist); }
+.hwc-tk-text { display: flex; flex-direction: column; min-width: 0; font-size: 12.5px; line-height: 1.4; }
+.hwc-tk-text b { font-size: 13px; font-weight: 700; color: var(--text); }
+.hwc-tk-where { font-style: normal; font-size: 12px; font-weight: 650; color: var(--accent); }
+.hwc-tk-where:empty { display: none; }
+.hwc-tk-n { min-width: 26px; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-size: 12px; font-weight: 700; text-align: center; }
+.hwc-tk-n.is-zero { background: none; color: var(--text-dim-aa); font-weight: 600; white-space: nowrap; }
+.hwc-tk-wait { margin: 8px 2px 2px; font-size: 12.5px; color: var(--text-dim-aa); }
+.hwc-tk-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; border-top: 1px solid var(--line-role); padding-top: 6px; margin-top: 4px; }
+.hwc-tk-foot .hwc-text { font-size: 12px; padding: 2px 0; }
+.hwc-tk-foot small { font-size: 11.5px; color: var(--text-dim-aa); }
+@media (max-width: 760px) {
+  .hwc-rd-big li { grid-template-columns: 1fr auto; }
+  .hwc-rd-big li .hwc-rd-bar { grid-column: 1 / -1; grid-row: 2; }
+  .hwc-key.is-town details[open] { width: calc(100vw - 40px); }
+  .hwc-tk { max-height: 54vh; }
+}
+@media (prefers-reduced-motion: reduce) { .hwc-rd-bar i { transition: none; } }
+@media (max-width: 760px) { .hwc-rd-h { padding-right: 84px; } }
+/* the panel can be long now (a plot's notes): its close button stays in view */
+.hwc-panel > .hwc-x { position: sticky; top: 0; float: right; margin: -8px -8px 0 8px; z-index: 1; }
+.hwc-key.is-town .hwc-tk { max-height: min(50vh, 470px); }
+@media (max-width: 760px) {
+  /* a phone: the reading card scrolls as a whole, so every project in the list can be reached */
+  .hwc-rd { overflow-y: auto; overscroll-behavior: contain; }
+  .hwc-rd-list { flex: none; overflow: visible; min-height: 0; }
+  /* the open key has the stage to itself: the search, the title card and the controls step aside */
+  .hwc-stage:has(.hwc-key.is-town details[open]) .hwc-find,
+  .hwc-stage:has(.hwc-key.is-town details[open]) .hwc-topwrap,
+  .hwc-stage:has(.hwc-key.is-town details[open]) .hwc-ctrl { display: none; }
+  .hwc-key.is-town details[open] { width: calc(100vw - 42px); }
+  .hwc-key.is-town:has(details[open]) { max-width: none; right: 10px; }
+  .hwc-key.is-town .hwc-tk { max-height: min(60vh, 520px); }
+}
+@media (max-width: 760px) {
+  /* a phone with something selected: the panel takes the lower half, so the title card and the search
+     step aside and the selected plot has the upper half to itself (closing the panel brings them back) */
+  .hwc-stage.has-panel .hwc-topwrap,
+  .hwc-stage.has-panel .hwc-find { display: none; }
 }

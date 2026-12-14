@@ -4,8 +4,10 @@ One page to find every HelloWorld project, read about it, try its demo and brows
 
 **Live:** https://helloworldie.github.io/ · **Dashboard:** https://helloworldie.github.io/dashboard/
 
-- **The City:** every project is a building in a calm 3D model, in a district for its category.
-  Its files are the blocks around it. Take a tour, search, or walk through the streets.
+- **The City:** a 3D town with a plot for every project. Your browser builds each plot from the
+  project's files and its details on GitHub: its building, its people, its grounds and its state. The road runs
+  from idea to live, and retired projects stand down old lanes. The key says what every object
+  means. Take a tour, search, walk the streets, or look inside a project to see its files.
 - **Discover, All projects, the Map, Idea to live, Connections, Live sites, What's new:** find
   projects by category, kind, status and the tools they use. Choose how much detail to see:
   Overview, How it's built or Code.
@@ -33,6 +35,9 @@ Open `index.html` through any static server, for example
 
 Pinned copies in `assets/vendor/`: marked (MIT), DOMPurify (Apache 2.0 or MPL 2.0),
 highlight.js (BSD 3-Clause), three.js (MIT), GSAP (GreenSock standard licence). Each keeps its licence notice.
+
+Some 3D models in the City are by ithappy studios, from their free packs, changed for this hub
+under their Free Asset Usage Policy. They are for this hub only: see `assets/city/town/kit/README.md`.
 
 ---
 

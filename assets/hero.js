@@ -348,7 +348,7 @@
       var el = h('div', 'hwh-sky');
       var fig = svg('svg', { 'class': 'hwh-sky-svg', viewBox: '0 0 640 200', preserveAspectRatio: 'xMidYMax meet', 'aria-hidden': 'true', focusable: 'false' });
       var cap = h('p', 'hwh-sky-cap');
-      var capT = h('span', 'hwh-sky-t', 'Every project is a building in the City');
+      var capT = h('span', 'hwh-sky-t', 'Every project has a plot in the City');
       var go = h('a', 'hwh-quiet', 'Walk through the City');
       go.href = hrefBase + '#/city'; go.setAttribute('data-hwh-route', '#/city'); go.setAttribute('data-card', 'city');
       cap.appendChild(capT); cap.appendChild(go);

@@ -30,7 +30,7 @@
   var GH = window.HWGH, CFG = window.HW_CONFIG || {};
   if (!GH) return;
   var OWNER = CFG.account || GH.account;
-  var CITY_URL = 'assets/city/hwc-city.js?v=7';
+  var CITY_URL = 'assets/city/hwc-city.js?v=18';
 
   /* ---------------- small helpers ---------------- */
   var own = function (o, k) { return o != null && typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); };
@@ -104,7 +104,7 @@
         lawn: '#f1eff7', tree: '#dedbe8', dim: '#e3e0ec', frame: '#ffffff', stone: '#ffffff'
       },
       key: ['#ffffff', 1.3], fill: ['#6d44e0', 0], hemi: ['#ffffff', '#d9d6e3', 2.25],
-      shadow: ['#262430', 0.15], ghost: ['#262430', 0.05], pillFill: ['#6d44e0', 0.11], pillLine: ['#6d44e0', 0.22],
+      shadow: ['#262430', 0.15],
       link: ['#262430', 0.18], route: ['#6d44e0', 0.85], flags: ['#6b6880', '#8f8ba3', '#b3afc4', '#d6d2e2'],
       /* each project's own colour (Bryan, 2026-11-26): soft tones of the brand's confetti; files are lighter shades */
       facades: ['#f2a9b8', '#f6be94', '#f0d27e', '#9fd8b4', '#95c9ec', '#aab6f2', '#c6b0f2', '#ef9f8e', '#b7d2a0', '#8fd2ca']
@@ -119,7 +119,7 @@
         lawn: '#262035', tree: '#4a4362', dim: '#2c2738', frame: '#211c2e', stone: '#7a7394'
       },
       key: ['#f2f0f8', 1.35], fill: ['#6d44e0', 0.5], hemi: ['#c4bce6', '#241f34', 2.3],
-      shadow: ['#000000', 0.34], ghost: ['#f7f6fb', 0.07], pillFill: ['#a98bff', 0.09], pillLine: ['#a98bff', 0.2],
+      shadow: ['#000000', 0.34],
       link: ['#f7f6fb', 0.16], route: ['#a98bff', 0.85], flags: ['#f2f0f8', '#b9b5c9', '#7d7891', '#4a4460'],
       facades: ['#9a5c70', '#a06c50', '#9c8648', '#4f8a6a', '#4d7ea4', '#5f6cab', '#7a62ad', '#a25e52', '#6c8858', '#4a8682']
     }
@@ -130,7 +130,7 @@
   /* ---------------- state ---------------- */
   var city = null, host = null, mod = null, modP = null, cityFail = false, cityLinks = false, busy = false, cityIn = null;
   var lastSel = null, lastTour = null, lastLevel = null, keyOpen = false, listOpen = false, slideOn = false;
-  var blobs = Object.create(null), previews = Object.create(null), treesAsked = Object.create(null);
+  var blobs = Object.create(null), previews = Object.create(null);
 
   function loadModule() {
     if (!modP) {
@@ -232,29 +232,203 @@
     return (previews[key] = pic && HWX.image ? HWX.image(info.repo, pic, 'files').then(function (u) { return { img: u }; }, function () { return null; }) : Promise.resolve(null));
   }
   function filesOf(t) { return ((t && t.items) || []).filter(function (n) { return n.type === 'blob'; }).map(function (n) { return { p: n.path, s: n.size || 0, h: n.sha || null }; }); }
-  function cityTree(name) { return track('files', GH.tree(name)).then(filesOf); }
-  /* Signed in: every project's file list, twelve at a time; each block fills in as its list lands.
-     Signed out: none (GitHub allows 60 requests an hour), so blocks show only what needs no files. */
-  function loadTrees(items) {
-    if (!city) return;
-    var q = items.filter(function (it) { return !it.retired && !treesAsked[it.key]; });
-    q.forEach(function (it) { treesAsked[it.key] = 1; });
-    var empty = function (it) { var r = GH.findRepo && GH.findRepo(it.key); return !!(r && !r.size); };   /* GitHub has no tree for an empty repo */
-    if (!GH.hasToken) { q.forEach(function (it) { city.addFiles(it.key, []); }); return; }
-    q = q.filter(function (it) { if (!empty(it)) return true; city.addFiles(it.key, []); return false; });
-    var i = 0;
-    function next() {
-      if (i >= q.length || !city) return;
-      var it = q[i++];
-      cityTree(it.key).then(function (files) { if (city) city.addFiles(it.key, files); }, function () { if (city) city.addFiles(it.key, []); }).then(next);
-    }
-    for (var k = 0; k < 12; k++) next();
-  }
   function cityFilter(list) {
     var q = HWX.q || '';
     if (!q || q.length < 2) return null;
     var set = Object.create(null); list.forEach(function (i) { if (matches(i, q)) set[i.repo.name] = 1; });
     return set;
+  }
+
+  /* ---------------- the facts: every project read at run time ----------------
+     city-facts.js (HWCityFacts) reads each project in this browser with the viewer's own access: its
+     commits, its files, their dates and what their text says. It keeps each result in this browser,
+     per commit, so the next visit reads only what changed. Nothing is stored in any repo. The town
+     is built from what it returns; the loading screen shows every step of it. */
+  var facts = { p: null, data: null, sig: '', snap: null, ctl: null, job: null, err: null, preview: null, previewP: null };
+  var townP = { models: null, design: null, plots: null, layout: null, step: '', error: '' };
+  function factsNames() { return cityItems(listAll()).map(function (it) { return it.key; }); }
+  function factsSig(res) {
+    var F = window.HWCityFacts || {};
+    return (res.signedIn ? 'in' : 'out') + '#' + (F.FACTS_VERSION || 1) + '#' + (res.repos || []).map(function (e) {
+      var rd = e.read || {}; return e.name + '@' + (rd.head || '') + ':' + (rd.level || '');
+    }).join('|');
+  }
+  function forgetFacts() {
+    if (facts.ctl) facts.ctl.abort();
+    facts = { p: null, data: null, sig: '', snap: null, ctl: null, job: null, err: null, preview: null, previewP: null };
+  }
+  function readFacts(force) {
+    var F = window.HWCityFacts;
+    if (!F || !F.load) return Promise.reject(new Error('The reader for the projects did not load'));
+    if (facts.p && !force) return facts.p;
+    if (facts.ctl) facts.ctl.abort();
+    var ctl = new AbortController(), job = {};
+    facts.ctl = ctl; facts.job = job; facts.snap = null; facts.err = null;
+    townP = { models: townP.models, design: null, plots: null, layout: null, step: '', error: '' };
+    facts.p = F.load({ names: factsNames(), force: !!force, signal: ctl.signal, onProgress: function (snap) { if (facts.job === job) { facts.snap = snap; readScreen(); } } })
+      .then(function (res) {
+        if (facts.job !== job) return facts.p;
+        facts.data = res; facts.sig = factsSig(res); facts.ctl = null;
+        return res;
+      }, function (e) {
+        if (facts.job === job) { facts.p = null; facts.err = e; facts.ctl = null; readScreen(); }
+        throw e;
+      });
+    return facts.p;
+  }
+  /* Discover's card: only what this browser already holds (no requests), the rest from the list. */
+  function previewFacts() {
+    if (facts.data) return Promise.resolve(facts.data);
+    var F = window.HWCityFacts;
+    if (!F || !F.load) return Promise.reject(new Error('The reader for the projects did not load'));
+    if (!facts.previewP) facts.previewP = F.load({ names: factsNames(), cacheOnly: true }).then(function (res) { facts.preview = res; return res; }, function (e) { facts.previewP = null; throw e; });
+    return facts.previewP;
+  }
+  /* Give the City the town for these facts: built only when they changed. */
+  function giveTown(res) {
+    if (!city || !res) return;
+    city.setTown(res.repos, factsSig(res));
+    if (city.town && city.town.sig === factsSig(res)) { if (inCity() && !slideOn) { boot('', '', false); cityLevel(city.crumbs(), city._summary(), city.level); } }
+    else readScreen();
+  }
+  function startTown() {
+    if (!city) return;
+    city.preloadTown();
+    if (facts.data) { giveTown(facts.data); return; }
+    readScreen();
+    readFacts(false).then(function (res) { if (city && inCity()) giveTown(res); }, function (e) { console.warn('City: the projects could not be read', e); });
+  }
+  function onTownProgress(p) {
+    if (!p) return;
+    if (p.step === 'models') townP.models = p;
+    else if (p.step === 'design') townP.design = p;
+    else if (p.step === 'layout') townP.layout = p;
+    else if (p.step === 'plots') townP.plots = p;
+    else if (p.step === 'fail') townP.error = p.error || 'it could not be built';
+    townP.step = p.step;
+    if (p.step === 'ready') {
+      townP = { models: townP.models, design: null, plots: null, layout: null, step: '', error: '' };
+      if (city && inCity() && !slideOn) {
+        boot('', '', false);
+        cityLevel(city.crumbs(), city._summary(), city.level);
+        renderList(listAll());
+        if (HWX.q) citySearch(HWX.q);
+        setTimeout(function () { play('found'); }, 300);
+      }
+      return;
+    }
+    readScreen();
+  }
+
+  /* ---------------- the loading screen: everything being read, and what is left ---------------- */
+  var readRaf = 0, readSaid = '', readSaidAt = 0;
+  function nf(n) { return Number(n || 0).toLocaleString('en-IE'); }
+  function mb(b) { return (Math.round((b || 0) / 1e5) / 10).toLocaleString('en-IE', { minimumFractionDigits: 1 }) + ' MB'; }
+  function dur(ms) {
+    if (ms == null) return '';
+    var s = Math.max(0, Math.round(ms / 1000));
+    return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min';
+  }
+  function bar(done, total) {
+    var k = total ? Math.max(0, Math.min(1, done / total)) : 0;
+    return '<span class="hwc-rd-bar" aria-hidden="true"><i style="width:' + (k * 100).toFixed(1) + '%"></i></span>';
+  }
+  var STATE_TEXT = { queued: 'Waiting', checking: 'Checking', reading: 'Reading', done: 'Read', unchanged: 'Unchanged', partial: 'Read in part', failed: 'Could not read', skipped: 'Not read' };
+  var STEP_TEXT = [['list', 'File list'], ['history', 'History'], ['dates', 'File dates'], ['texts', 'File texts'], ['analysis', 'Counting']];
+  function readScreen() {
+    if (readRaf) return;
+    readRaf = requestAnimationFrame(function () { readRaf = 0; drawRead(); });
+  }
+  function drawRead() {
+    var b = $('#hwc-boot'); if (!b || !inCity() || slideOn) return;
+    if (city && city.town && facts.data && city.town.sig === facts.sig) return;          /* built: nothing to wait for */
+    if (city && city.level && city.level.kind !== 'estate') return;                        /* looking inside a project */
+    var stage = $('#hwc-stage');
+    b.hidden = false; b.classList.remove('is-fail'); b.classList.add('is-read');
+    if (stage) stage.classList.add('is-boot');
+    var first = !bot.boot || !bot.read;
+    bot.boot = true; bot.read = true;
+    if (first) { bot.placed = false; narrate(true); }
+    var S = facts.snap, res = facts.data, signedIn = !!(GH.state && (GH.state.signedIn || GH.preview)) || !!GH.hasToken;
+    var html = '<div class="hwc-rd">';
+    /* the head: what is happening, in a sentence */
+    var title = res ? 'Building the town' : 'Reading every project';
+    var lede = res ? (res.complete ? 'Every project is read. Now each one’s building, people and grounds are laid out from what was read.'
+        : 'The reading has finished, but some projects could only be read in part or not at all: their panels say what is missing. Now each one’s building, people and grounds are laid out from what was read.')
+      : signedIn ? 'Signed in, the City reads every project you can see, public and private, in this browser: its history, its file list, when each file last changed and what its text files say. What it finds stays in this browser, so the next visit reads again only the projects that have changed.'
+      : 'Signed out, the City can read public projects only, and GitHub allows 60 requests an hour, so some may be read in part or not at all. Sign in to read every project in full.';
+    html += '<div class="hwc-rd-h"><span class="hwc-rd-eb">The City</span><b>' + esc(title) + '</b><p>' + esc(lede) +
+      (signedIn ? '' : ' <button type="button" class="hwc-text" data-hwc="signin">Sign in</button>') + '</p></div>';
+    var say = facts.err ? 'The projects could not be read: ' + String(facts.err.message || facts.err).slice(0, 140)
+      : townP.error ? 'The town could not be built: ' + townP.error
+      : S && S.wait ? S.wait.message + ' (' + dur(S.wait.seconds * 1000) + ')'
+      : res ? (townP.plots ? 'Building ' + (townP.plots.name || '') : townP.layout ? 'Laying out the road and the districts' : townP.design ? 'Designing ' + (townP.design.name || '') : 'Starting the town')
+      : S ? (S.message || 'Reading') : 'Asking GitHub for the list of projects';
+    html += '<p class="hwc-rd-say' + (facts.err || townP.error ? ' is-bad' : S && S.wait ? ' is-wait' : '') + '">' + esc(say) + '</p>';
+    /* the three big steps */
+    var rows = '';
+    var nDone = S ? S.done : res ? res.repos.length : 0, nAll = S ? S.total : res ? res.repos.length : 0;
+    rows += '<li><span>Projects read</span>' + bar(nDone, nAll) + '<em>' + (nAll ? nf(nDone) + ' of ' + nf(nAll) : 'listing') + '</em></li>';
+    var M = townP.models;
+    rows += '<li><span>The town’s models</span>' + bar(M ? M.done : 0, M ? M.total : 1) + '<em>' + (M ? mb(M.done) + ' of ' + mb(M.total) + ' · ' + M.loaded + ' of ' + M.files + ' files' : 'starting') + '</em></li>';
+    var D = townP.design, P = townP.plots;
+    rows += '<li><span>Building the town</span>' + bar(P ? P.done : D ? D.done * 0.3 : 0, P ? P.total : D ? D.total : 1) + '<em>' +
+      (P ? 'plots ' + nf(P.done) + ' of ' + nf(P.total) : townP.layout ? 'laying out' : D ? 'designs ' + nf(D.done) + ' of ' + nf(D.total) : res ? 'starting' : 'after the reading') + '</em></li>';
+    html += '<ul class="hwc-rd-big">' + rows + '</ul>';
+    if (S) {
+      /* the numbers: requests, time, GitHub's limit, and what has been found so far */
+      var q = S.requests || {}, L = S.limits || {}, rest = L.rest || {}, gql = L.graphql || {};
+      var lim = [];
+      if (gql.remaining != null) lim.push(nf(gql.remaining) + ' GraphQL points');
+      if (rest.remaining != null) lim.push(nf(rest.remaining) + ' REST requests');
+      var stats = [
+        ['Requests', nf(q.total) + ' (' + nf(q.graphql) + ' GraphQL, ' + nf(q.rest) + ' REST' + (q.raw ? ', ' + nf(q.raw) + ' files read from raw.githubusercontent.com' : '') + ')'],
+        ['Time', dur(S.elapsedMs) + (S.done < S.total && S.etaMs != null ? ', about ' + dur(S.etaMs) + ' left' : '')],
+        ['Still to ask', S.done < S.total ? 'about ' + nf(S.requestsLeft) + ' requests' : 'nothing']
+      ];
+      if (lim.length) stats.push(['GitHub allows', lim.join(' and ') + ' more this hour']);
+      html += '<dl class="hwc-rd-stats">' + stats.map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl>';
+      var f = S.found || {};
+      var found = [['files', 'file', 'files'], ['commits', 'commit', 'commits'], ['people', 'person', 'people'], ['loc', 'line of code', 'lines of code'], ['routes', 'web address', 'web addresses'], ['tables', 'database table', 'database tables'], ['services', 'outside service', 'outside services']]
+        .map(function (k) { var n = f[k[0]] || 0; return '<span><b>' + nf(n) + '</b> ' + esc(n === 1 ? k[1] : k[2]) + '</span>'; }).join('');
+      html += '<div class="hwc-rd-found"><span class="hwc-rd-k">Found so far</span>' + found + '</div>';
+      /* every project, in the order they are read */
+      var counts = {}; (S.repos || []).forEach(function (rp) { counts[rp.state] = (counts[rp.state] || 0) + 1; });
+      html += '<div class="hwc-rd-k">Each project' + ['reading', 'checking', 'queued', 'done', 'unchanged', 'partial', 'failed', 'skipped'].filter(function (k) { return counts[k]; })
+        .map(function (k) { return ' · ' + counts[k] + ' ' + STATE_TEXT[k].toLowerCase(); }).join('') + '</div>';
+      html += '<ol class="hwc-rd-list" id="hwc-rd-list">' + (S.repos || []).map(function (rp) {
+        var st = rp.steps || {}, fd = rp.found || {}, rq = rp.requests || {};
+        var steps = STEP_TEXT.map(function (k) {
+          var x = st[k[0]] || {}, on = rp.step === k[0] && (rp.state === 'reading' || rp.state === 'checking');
+          var ok = x.total && x.done >= x.total;
+          if (!x.total && !on) return '';
+          var t = k[1] + (x.total ? ' ' + nf(x.done) + '/' + nf(x.total) : '') + (k[0] === 'texts' && x.bytesTotal ? ' · ' + mb(x.bytes) + ' of ' + mb(x.bytesTotal) : '');
+          return '<span class="hwc-rd-step' + (on ? ' is-on' : ok ? ' is-ok' : '') + '">' + esc(t) + '</span>';
+        }).join('');
+        var nums = [];
+        if (fd.files) nums.push(nf(fd.files) + ' files');
+        if (fd.commits) nums.push(nf(fd.commits) + ' commits');
+        if (fd.loc) nums.push(nf(fd.loc) + ' lines');
+        if (rq.total) nums.push(nf(rq.total) + ' requests');
+        if (rp.ms) nums.push(dur(rp.ms));
+        var note = rp.error ? rp.error : (rp.notes && rp.notes.length ? rp.notes[rp.notes.length - 1] : '');
+        return '<li class="is-' + esc(rp.state) + '"><div class="hwc-rd-r1"><b>' + esc(rp.title || rp.name) + '</b>' + (rp.private ? '<span class="hwc-rd-lock">' + I('lock') + 'Private</span>' : '') +
+          '<span class="hwc-rd-st">' + esc(STATE_TEXT[rp.state] || rp.state) + '</span></div>' +
+          (rp.stepLabel && rp.state !== 'queued' ? '<div class="hwc-rd-r2">' + esc(rp.stepLabel) + (rp.now && (rp.state === 'reading' || rp.state === 'checking') ? ' · <span class="hwc-rd-now">' + esc(rp.now) + '</span>' : '') + '</div>' : '') +
+          (steps ? '<div class="hwc-rd-steps">' + steps + '</div>' : '') +
+          (nums.length || note ? '<div class="hwc-rd-r3">' + esc(nums.join(' · ')) + (note ? (nums.length ? ' · ' : '') + esc(note) : '') + '</div>' : '') + '</li>';
+      }).join('') + '</ol>';
+    }
+    if (facts.err || townP.error) html += '<div class="hwc-rd-act"><button type="button" class="hwc-btn" data-hwc="read-again">Try again</button></div>';
+    else if (!res && S && S.done < S.total) html += '<div class="hwc-rd-act"><button type="button" class="hwc-btn" data-hwc="read-stop">Stop and build with what is read</button><small>The rest are drawn from their list facts and read on the next visit.</small></div>';
+    html += '</div>';
+    var list = $('#hwc-rd-list', b), top = list ? list.scrollTop : 0;
+    b.innerHTML = html;
+    var nl = $('#hwc-rd-list', b); if (nl) nl.scrollTop = top;
+    if (first) makeBot().then(function () { botSwim(); });
+    /* the screen reader hears the sentence when it changes, at most every four seconds */
+    var now = Date.now();
+    if (say !== readSaid && now - readSaidAt > 4000) { readSaid = say; readSaidAt = now; announce(say); }
   }
 
   /* ---------------- the bot over the City ----------------
@@ -319,7 +493,14 @@
     var b = stageBox(), s = botSize(), a = bot.target, x, y;
     if (!b.w) return null;
     if (bot.kind === '3d' && !bot.boot) return null;                                   /* he is in the world */
-    if (bot.boot) { x = b.w / 2; y = b.h / 2 - s / 2 - 48; }                           /* over the sentence while the City is built, or cannot be */
+    var card = bot.boot && bot.read ? $('#hwc-boot .hwc-rd') : null;
+    if (card) {
+      /* reading the projects: beside the card if there is room, else on its top corner */
+      var sr = $('#hwc-stage').getBoundingClientRect(), cr = card.getBoundingClientRect();
+      if (b.w - (cr.right - sr.left) > s + 40) { x = cr.right - sr.left + 20 + s / 2; y = cr.top - sr.top + s / 2 + 24; }
+      else { x = cr.right - sr.left - s / 2 - 10; y = cr.top - sr.top + s / 2 + 8; }
+    }
+    else if (bot.boot) { x = b.w / 2; y = b.h / 2 - s / 2 - 48; }                      /* over the sentence while the City is built, or cannot be */
     else if (!a) { x = b.w - s / 2 - 28; y = s / 2 + 78; }                              /* at rest, in the light's corner */
     else if (a.kind === 'car') { x = a.x; y = a.y; }                                      /* flying the line: the trail starts under him */
     else {
@@ -402,17 +583,17 @@
   /* ---------------- the #/city view ---------------- */
   HWX.views.city = function (items, r) {
     var coarse = matchMedia('(pointer: coarse)').matches, full = document.body.classList.contains('hwc-full');
-    var head = UI().viewHead ? UI().viewHead(r || route(), 'Every project as a building', 'The City',
-      'Each building is one project. Its shape shows the kind of project and its height shows how much code it holds. Districts group the projects by category, in the order work moves from idea to live. Select a building to find out more.')
-      : '<div class="hwc-head"><h1>The City</h1><p class="hwc-lede">Each building is one project. Districts group the projects by category, in order from idea to live.</p></div>';
+    var head = UI().viewHead ? UI().viewHead(r || route(), 'Every project as a plot in a town', 'The City',
+      'Each plot is one project, built from its files and its details on GitHub: its building, its people, its grounds and its state. The road runs from idea to live, a stretch for each stage; retired projects stand down the old lanes. Open the key to see what each thing stands for.')
+      : '<div class="hwc-head"><h1>The City</h1><p class="hwc-lede">Each plot is one project, built from what its own files say. The road runs from idea to live.</p></div>';
     return head + '<section class="hwc-sec" aria-label="The City">' +
       '<div class="hwc-stage" id="hwc-stage">' +
         '<div class="hwc-slot" id="hwc-slot"></div>' +
-        '<div class="hwc-boot" id="hwc-boot" role="status"><b>Building the City</b><span>Laying out ' + plural(items.length, 'project') + '</span></div>' +
+        '<div class="hwc-boot" id="hwc-boot"><b>Building the City</b><span>Getting ready to read ' + plural(items.length, 'project') + '</span></div>' +
         '<div class="hwc-topwrap"><div class="hwc-top" id="hwc-top"></div>' +
           '<button type="button" class="hwc-btn hwc-listbtn" data-hwc="list" aria-expanded="' + listOpen + '" aria-controls="hwc-list">' + I('list') + '<span>Projects list</span></button></div>' +
         '<nav class="hwc-list" id="hwc-list" aria-label="Projects in the City"' + (listOpen ? '' : ' hidden') + '></nav>' +
-        '<div class="hwc-find" id="hwc-find" role="search">' + I('search') + '<input id="hwc-q" type="search" autocomplete="off" spellcheck="false" placeholder="Search the City" aria-label="Search the City: projects, fonts, statues, pictures and files" aria-controls="hwc-res" aria-expanded="false" value="' + esc(HWX.q || '') + '"><div class="hwc-res" id="hwc-res" role="listbox" aria-label="Found in the City" hidden></div></div>' +
+        '<div class="hwc-find" id="hwc-find" role="search">' + I('search') + '<input id="hwc-q" type="search" autocomplete="off" spellcheck="false" placeholder="Search the City" aria-label="Search the City: projects, and everything on their plots" aria-controls="hwc-res" aria-expanded="false" value="' + esc(HWX.q || '') + '"><div class="hwc-res" id="hwc-res" role="listbox" aria-label="Found in the City" hidden></div></div>' +
         '<div class="hwc-tours" id="hwc-tours" role="menu" aria-label="Tours" hidden></div>' +
         '<div class="hwc-tourbar" id="hwc-tourbar" aria-live="polite" hidden></div>' +
         '<aside class="hwc-panel" id="hwc-panel" aria-live="polite" hidden></aside>' +
@@ -429,14 +610,16 @@
         '<p class="hwc-help">' + (coarse ? 'Drag to turn the City. Pinch to zoom.' : 'Drag to turn the City. Right-drag to move it. Hold Ctrl and scroll to zoom.') + '</p>' +
       '</div>' +
       '<p class="hwc-alt">Prefer a list? The <button type="button" class="hwc-text" data-hwc="list">Projects list</button> on the stage, <a href="' + href('map') + '">the map</a> and <a href="' + href('all') + '">All projects</a> show the same projects.' +
-      (GH.hasToken ? '' : ' Signed out, the City shows each project’s main building and its pictures, not its files. <button type="button" class="hwc-text" data-hwc="signin">Sign in</button> to see the files.') + '</p></section>';
+      (GH.hasToken ? '' : ' Signed out, the City reads public projects only, within GitHub’s limit of 60 requests an hour. <button type="button" class="hwc-text" data-hwc="signin">Sign in</button> to read every project.') +
+      ' The City keeps what it read in this browser and reads again only the projects that have changed. <button type="button" class="hwc-text" data-hwc="read-fresh">Read every project again</button></p></section>';
   };
 
   function boot(title, sub, show) {
     var b = $('#hwc-boot'); if (!b) return;
     var stage = $('#hwc-stage');
-    if (!show) { b.hidden = true; narrate(false); if (stage) stage.classList.remove('is-boot'); if (bot.boot) { bot.boot = false; botSwim(); } return; }
-    b.hidden = false; b.classList.remove('is-fail');
+    bot.read = false;
+    if (!show) { b.hidden = true; b.classList.remove('is-read'); narrate(false); if (stage) stage.classList.remove('is-boot'); if (bot.boot) { bot.boot = false; botSwim(); } return; }
+    b.hidden = false; b.classList.remove('is-fail', 'is-read');
     b.innerHTML = '<b>' + esc(title) + '</b><span>' + esc(sub) + '</span>';
     if (stage) stage.classList.add('is-boot');
     bot.boot = true; bot.placed = false; makeBot().then(function () { botSwim(); });
@@ -445,11 +628,12 @@
   function noGL() {
     var b = $('#hwc-boot'); if (!b) return;
     narrate(false);
-    b.hidden = false; b.classList.add('is-fail');
+    b.hidden = false; b.classList.remove('is-read'); b.classList.add('is-fail');
     var stg = $('#hwc-stage'); if (stg) stg.classList.add('is-boot');
     bot.boot = true; bot.placed = false;
     b.innerHTML = '<b>This browser cannot show the 3D City</b><span>The <a href="' + href('map') + '">map</a> and <a href="' + href('all') + '">All projects</a> show the same projects.</span>';
     $$('.hwc-ctrl, .hwc-find, .hwc-topwrap, .hwc-key, .hwc-help', $('#hwc-stage')).forEach(function (el) { el.hidden = true; });
+    $$('[data-hwc="read-fresh"]').forEach(function (el) { el.hidden = true; });   /* nothing to read for */
     makeBot().then(function () { botSwim(); setTimeout(function () { play('notfound'); }, 400); });
   }
 
@@ -469,13 +653,16 @@
       city.setFull(document.body.classList.contains('hwc-full'));
       var list = cityItems(items);
       var rebuilt = city.setProjects(list, cityHoods(), cityPlatforms(items), citySites(items));
-      loadTrees(list);
       city.setLinks(cityLinks);
       if (city.level.kind === 'estate') city.setFilter(cityFilter(items));
-      var wasBooting = !$('#hwc-boot').hidden;
-      boot('', '', false);
-      if (wasBooting) setTimeout(function () { play('found'); }, 300);
       var want = r.params['in'] || '';
+      /* the town: read every project (once a visit; this browser keeps what it read) and build it */
+      if (facts.data && city.town && city.town.sig === facts.sig) {
+        var wasBooting = !$('#hwc-boot').hidden;
+        boot('', '', false);
+        if (wasBooting) setTimeout(function () { play('found'); }, 300);
+      } else if (want) boot('', '', false);
+      startTown();
       if (want !== cityIn) {
         cityIn = want;
         if (want && city.level.repo !== want) cityInside(want);
@@ -511,10 +698,14 @@
       var items = listAll();
       var list = cityItems(items);
       city.setProjects(list, cityHoods(), cityPlatforms(items), citySites(items));
-      if (!opts.preview) loadTrees(list);
       city.setFilter(null);
       if (name) { if (city.level.repo !== name) { cityIn = name; cityInside(name); } }
-      else if (city.level.kind !== 'estate') { cityIn = ''; city.home(); }
+      else {
+        if (city.level.kind !== 'estate') { cityIn = ''; city.home(); }
+        city.preloadTown();
+        previewFacts().then(function (res) { if (city && slideOn && city.level.kind === 'estate' && !(facts.data && city.town)) city.setTown(res.repos, factsSig(res)); },
+          function (e) { console.warn('City: the projects could not be read for the preview', e); });
+      }
       var wt = $('.hwx-slide-wait', slot); if (wt) wt.remove();
     }).catch(function (e) { console.warn('The City could not load:', e); cityFail = true; });
   };
@@ -558,52 +749,106 @@
     return d ? '<svg class="hwc-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '" fill="currentColor"/></svg>' : '';
   }
   function sym(paths, cls) { return '<svg class="hwc-glyph' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + paths + '</svg>'; }
+  /* The key. In the town: every kind of object, a picture of it, what it stands for and how many
+     projects have it (from town.js's own list, so it never says more than the town shows); pointing
+     lights those plots, choosing one goes to each in turn. Inside a project: the file forms. */
+  var TK_TAB = { building: 'Building', folders: 'Folders', roof: 'Roof', door: 'Door', yard: 'Yard', grounds: 'Grounds', people: 'People', state: 'State', town: 'Town' };
+  var tk = { sig: '', data: null, byKey: Object.create(null), q: '', all: false, at: Object.create(null), pics: 0 };
   function cityKey(level) {
     var el = $('#hwc-key'); if (!el || !mod) return;
-    var rows = '', row = function (icon, b, t) { return '<li>' + icon + '<span><b>' + esc(b) + '</b> ' + esc(t) + '</span></li>'; };
-    if (level.kind === 'estate') {
-      var forms = Object.create(null);
-      cityItems(listAll()).forEach(function (it) { if (!it.retired) (forms[it.form] = forms[it.form] || []).push(it.kind); });
-      var kinds = HWX.KINDS || [];
-      rows = '<li class="hwc-keyh">Each project’s main building</li>' +
-        Object.keys(mod.FORM).filter(function (f) { return forms[f]; }).map(function (f) {
-          var names = kinds.filter(function (k) { return k.form === f && forms[f].indexOf(k.id) >= 0; }).map(function (k) { return k.plural.toLowerCase(); });
-          return row(glyph(f), mod.FORM[f].label + ':', names.join(', ') || 'projects');
-        }).join('') +
-        '<li class="hwc-keynote"><span>Height shows how much code it holds.</span></li>' +
-        '<li class="hwc-keyh">On and round it</li>' +
-        row(sym('<rect x="7" y="5" width="4" height="10" rx="2" fill="var(--accent)"/><rect x="13" y="5" width="4" height="10" rx="2" fill="var(--accent)"/><rect x="5" y="17" width="14" height="3" rx="1.5" fill="currentColor"/>'), 'Two violet eyes on the roof:', 'live') +
-        row(sym('<rect x="6" y="3" width="12" height="18" rx="6" fill="currentColor" opacity=".35"/><path d="M6 9a6 6 0 0 1 12 0Z" fill="var(--accent)"/>'), 'A violet cap:', 'the project you selected or point at') +
-        row(sym('<ellipse cx="12" cy="12" rx="9" ry="4" fill="none" stroke="var(--accent)" stroke-width="2.2"/>'), 'A ring on the roof:', 'in progress (paler: an experiment)') +
-        row(sym('<path d="M5 22h3V5H5zM3 5h18V3H3zM17 5v8h1V5zM15.5 13h4v2h-4z" fill="currentColor"/>'), 'A crane:', 'work in progress') +
-        row(sym('<rect x="6" y="8" width="12" height="13" rx="3" fill="currentColor" opacity=".35"/>'), 'Grey and lower:', 'paused') +
-        row(sym('<path d="M3 21h18v-2H3zM5 19h3v-7a1.5 1.5 0 0 0-3 0zM10.5 19h3v-4a1.5 1.5 0 0 0-3 0zM16 19h3V9a1.5 1.5 0 0 0-3 0z" fill="currentColor"/>'), 'Ruins:', 'retired projects') +
-        row(sym('<rect x="6" y="11" width="12" height="9" rx="2" fill="currentColor"/><path d="M8.5 11V8.5a3.5 3.5 0 0 1 7 0V11" fill="none" stroke="currentColor" stroke-width="2"/>'), 'A small lock:', 'a private repo') +
-        row(sym('<circle cx="12" cy="11" r="7" fill="currentColor" opacity=".3"/><path d="M10 8v6l5-3z" fill="currentColor"/><rect x="11" y="18" width="2" height="4" rx="1" fill="currentColor"/>'), 'A play sign:', 'a demo to try: point at the building for a preview') +
-        row(glyph('monolith'), 'Smaller buildings:', 'its biggest files') +
-        row(sym('<path d="M6 21h12v-2H6zM8 19h8V7H8zM6 7h12V5H6z" fill="currentColor"/>'), 'Columns:', 'font files, carved in that font') +
-        row(sym('<path d="M7 22h10v-3H7zM9 19h6v-2H9zM12 3.5a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4zM9 9h6l1.2 8H7.8z" fill="currentColor"/>'), 'Statues:', 'its SVG pictures and its icon') +
-        row(sym('<circle cx="8" cy="10" r="4" fill="currentColor"/><circle cx="16" cy="12" r="3.4" fill="currentColor"/><path d="M7 14h2v6H7zM15 15h2v5h-2zM3 20h18v2H3z" fill="currentColor"/>'), 'Gardens:', 'a tree for each test, pictures carved in stone') +
-        row(sym('<rect x="3" y="4" width="18" height="11" rx="2" fill="currentColor" opacity=".35"/><path d="M7 15v6M17 15v6" stroke="currentColor" stroke-width="2"/>'), 'A billboard:', 'its cover picture') +
-        row(sym('<path d="M5 2h2v20H5zM7 3h11l-3 4 3 4H7z" fill="currentColor"/>'), 'Flags:', 'tools it is built with that other projects use too') +
-        row(sym('<circle cx="12" cy="9" r="5.5" fill="currentColor"/><rect x="11" y="13" width="2" height="9" rx="1" fill="currentColor"/>'), 'A tree by the door:', 'it has step-by-step guides') +
-        '<li class="hwc-keyh">Life in the City</li>' +
-        row(sym('<circle cx="12" cy="5" r="2.6" fill="currentColor"/><rect x="9" y="9" width="6" height="12" rx="3" fill="currentColor"/>'), 'People:', 'a change made in the last 30 days') +
-        row(sym('<path d="M2 9c3 0 5.5 1.2 7 3.2C10.5 10.2 13 9 16 9c-2.4 1.1-4.7 3.4-7 6.6C6.7 12.4 4.4 10.1 2 9z" fill="currentColor"/>'), 'Birds:', 'open issues and pull requests') +
-        row(sym('<path d="M7 18h10a4 4 0 0 0 .6-8A6 6 0 0 0 6 9.2A4.4 4.4 0 0 0 7 18z" fill="currentColor" opacity=".45"/>'), 'A cloud:', 'nobody has changed it for a year') +
-        row(sym('<path d="M3 16h18l-2.5 4h-13z" fill="currentColor"/><rect x="9" y="11" width="6" height="4" rx="1.5" fill="currentColor" opacity=".5"/>'), 'Ferries:', 'projects with a live site') +
-        '<li class="hwc-keyh">Round the City</li>' +
-        row(sym('<path d="M2 17c5-1 8-7 13-9" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" opacity=".35"/><path d="M9 13.4c2.4-1.9 4-4.1 6-5.4" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" opacity=".8"/><rect x="15" y="4" width="7" height="7" rx="3.5" fill="currentColor"/>'), 'The HelloWorld line:', 'the bot swims from district to district, idea to live, with a light trail behind him') +
-        row(sym('<ellipse cx="12" cy="19" rx="9" ry="3" fill="currentColor" opacity=".3"/><rect x="10" y="5" width="4" height="13" rx="2" fill="currentColor"/><circle cx="12" cy="5" r="2.4" fill="var(--accent)"/>'), 'Small islands:', 'the live sites, one for each address') +
-        '<li class="hwc-keynote"><span>Districts: one for each category, told apart by place and name, not by colour. Violet means live, selected or now.</span></li>' +
-        (GH.hasToken ? '' : '<li class="hwc-keynote"><span>Signed out, blocks show only what needs no files: the cover and the icon.</span></li>');
-    } else {
-      rows = mod.KEY.map(function (k) { return '<li>' + glyph(k.arch) + '<span><b>' + esc(k.label) + '</b></span></li>'; }).join('') +
-        '<li class="hwc-keynote"><span>Each building is one file. Taller buildings are bigger files. Blocks are folders. Fonts are columns, SVG pictures are statues and pictures are carved stones.</span></li>';
-    }
     var was = $('details', el), open = was ? was.open : keyOpen;     /* folded at first: it is long, and the City is the point */
+    if (level.kind === 'estate') {
+      var sig = city && city.town ? city.town.sig : '';
+      if (was && el.classList.contains('is-town') && tk.sig === sig && (tk.data || !sig)) return;   /* already drawn for this town */
+      var data = city && city.keyData ? city.keyData() : null;
+      tk.sig = sig; tk.data = data; tk.byKey = Object.create(null); tk.at = Object.create(null);
+      el.classList.add('is-town');
+      if (!data) {
+        el.innerHTML = '<details' + (open ? ' open' : '') + '><summary>' + I('key') + 'Key: what you are looking at</summary><p class="hwc-tk-wait">The key fills in once the town is built.</p></details>';
+        return;
+      }
+      var missing = 0;
+      data.forEach(function (sec) { sec.items.forEach(function (it) { tk.byKey[it.key] = it; if (it.plots && !it.plots.length) missing++; }); });
+      el.innerHTML = '<details' + (open ? ' open' : '') + '><summary>' + I('key') + 'Key: what you are looking at</summary>' +
+        '<div class="hwc-tk"><div class="hwc-tk-head"><b>Every object stands for something</b>' +
+          '<p>Nothing is there for decoration. The number says how many projects have it; choose one to go to them in turn.</p>' +
+          '<input id="hwc-tk-q" type="search" autocomplete="off" spellcheck="false" placeholder="Find a part, a language, a tool" aria-label="Find in the key" value="' + esc(tk.q) + '">' +
+          '<div class="hwc-tk-tabs" role="group" aria-label="Sections of the key">' + data.map(function (sec) { return '<button type="button" data-hwc="tk-tab" data-sec="' + esc(sec.id) + '">' + esc(TK_TAB[sec.id] || sec.title) + '</button>'; }).join('') + '</div></div>' +
+        '<div class="hwc-tk-list" id="hwc-tk-list"></div>' +
+        '<div class="hwc-tk-foot">' + (missing ? '<button type="button" class="hwc-text" data-hwc="tk-all" data-n="' + missing + '"></button>' : '') +
+          '<small>Some 3D models by ithappy studios.</small></div></div></details>';
+      tkList();
+      return;
+    }
+    el.classList.remove('is-town'); tk.sig = '';
+    var rows = mod.KEY.map(function (k) { return '<li>' + glyph(k.arch) + '<span><b>' + esc(k.label) + '</b></span></li>'; }).join('') +
+        '<li class="hwc-keynote"><span>Each building is one file. Taller buildings are bigger files. Blocks are folders. Fonts are columns, SVG pictures are statues and pictures are carved stones.</span></li>';
     el.innerHTML = '<details' + (open ? ' open' : '') + '><summary>' + I('key') + 'Key: what you are looking at</summary><ul>' + rows + '</ul></details>';
   }
+  function tkList() {
+    var list = $('#hwc-tk-list'); if (!list || !tk.data) return;
+    var q = tk.q.trim().toLowerCase();
+    list.innerHTML = tk.data.map(function (sec) {
+      var items = sec.items.filter(function (it) { return (tk.all || !it.plots || it.plots.length) && (!q || (it.name + ' ' + it.means + ' ' + sec.title).toLowerCase().indexOf(q) >= 0); });
+      if (!items.length) return '';
+      return '<section data-sec="' + esc(sec.id) + '"><h4>' + esc(sec.title) + '</h4><p class="hwc-tk-intro">' + esc(sec.intro || '') + '</p>' + items.map(function (it) {
+        var none = it.plots && !it.plots.length, n = it.plots ? it.plots.length : 0;
+        var pic = it.glyph && mod.townGlyph ? '<span class="hwc-tk-pic is-glyph">' + mod.townGlyph(it.glyph, 30) + '</span>'
+          : it.svg && mod.TOWN_SVG && mod.TOWN_SVG[it.svg] ? '<span class="hwc-tk-pic">' + mod.TOWN_SVG[it.svg] + '</span>'
+          : '<span class="hwc-tk-pic" data-pic="' + esc(it.key) + '"></span>';
+        return '<button type="button" class="hwc-tk-item' + (none ? ' is-none' : '') + '" data-hwc="tk-item" data-key="' + esc(it.key) + '"' + (none ? ' disabled' : '') + '>' + pic +
+          '<span class="hwc-tk-text"><b>' + esc(it.name) + '</b><span>' + esc(it.means) + '</span><em class="hwc-tk-where"></em></span>' +
+          (n ? '<span class="hwc-tk-n" title="' + plural(n, 'project has it', 'projects have it') + '">' + n + '</span>' : none ? '<span class="hwc-tk-n is-zero">none yet</span>' : '') + '</button>';
+      }).join('') + '</section>';
+    }).join('') || '<p class="hwc-tk-wait">Nothing in the key matches that.</p>';
+    var all = $('[data-hwc="tk-all"]'); if (all) all.textContent = tk.all ? 'Show only what the town has' : 'Also show the ' + all.getAttribute('data-n') + ' that no project has yet';
+    tkPics();
+    tkTabs();
+  }
+  /* the pictures are drawn from the town itself, a few each frame, and only while the key is open */
+  function tkPics() {
+    var job = ++tk.pics, d = $('#hwc-key details');
+    if (!d || !d.open || !city) return;
+    var slots = $$('#hwc-tk-list [data-pic]:not([data-pic-done])');
+    (function step() {
+      if (job !== tk.pics || !city) return;
+      var t0 = performance.now();
+      while (slots.length && performance.now() - t0 < 12) {
+        var sl = slots.shift(), u = '';
+        try { u = city.keyPicture(sl.getAttribute('data-pic')); } catch (e) { console.warn('City: key picture', e); }
+        sl.setAttribute('data-pic-done', '1');
+        if (u) { var im = new Image(); im.alt = ''; im.src = u; sl.appendChild(im); } else sl.classList.add('is-empty');
+      }
+      if (slots.length) requestAnimationFrame(step);
+    })();
+  }
+  function tkTabs() {
+    var list = $('#hwc-tk-list'); if (!list) return;
+    var y = list.scrollTop + 8, cur = null;
+    $$('section', list).forEach(function (sc) { if (sc.offsetTop - list.offsetTop <= y) cur = sc.getAttribute('data-sec'); });
+    if (!cur && tk.data && tk.data[0]) cur = tk.data[0].id;
+    $$('#hwc-key .hwc-tk-tabs button').forEach(function (bt) { bt.setAttribute('aria-pressed', String(bt.getAttribute('data-sec') === cur)); });
+  }
+  function tkItem(btn) {
+    var it = tk.byKey[btn.getAttribute('data-key')]; if (!it || !city) return;
+    var n = tk.at[it.key] || 0; tk.at[it.key] = n + 1;
+    $$('#hwc-tk-list .hwc-tk-item.is-on').forEach(function (x) { if (x !== btn) { x.classList.remove('is-on'); var w0 = $('.hwc-tk-where', x); if (w0) w0.textContent = ''; } });
+    btn.classList.add('is-on');
+    var name = city.keyGo(it, n), w = $('.hwc-tk-where', btn);
+    if (name && w) {
+      var info = byName(name), title = info ? info.name : name, k = it.plots.length;
+      w.textContent = k > 1 ? (n % k + 1) + ' of ' + k + ': ' + title + '. Again for the next.' : title;
+    }
+  }
+  function tkHint(btn) {
+    if (!city) return;
+    var it = btn ? tk.byKey[btn.getAttribute('data-key')] : null;
+    city.keyHintAt(it && it.plots ? it.plots : []);
+  }
+  document.addEventListener('pointerover', function (e) { var t = e.target; if (t && t.closest && t.closest('#hwc-tk-list')) tkHint(t.closest('.hwc-tk-item')); });
+  document.addEventListener('pointerout', function (e) { var t = e.target, to = e.relatedTarget; if (t && t.closest && t.closest('#hwc-tk-list') && !(to && to.closest && to.closest('#hwc-tk-list'))) tkHint(null); });
+  document.addEventListener('focusin', function (e) { var t = e.target; if (t && t.closest && t.closest('#hwc-tk-list')) tkHint(t.closest('.hwc-tk-item')); });
+  document.addEventListener('scroll', function (e) { if (e.target && e.target.id === 'hwc-tk-list') tkTabs(); }, true);
   function cityLevel(crumbs, summary, level) {
     lastLevel = level;
     var el = $('#hwc-top');
@@ -615,6 +860,7 @@
     }
     var lk = $('#hwc-links'); if (lk) lk.hidden = level.kind !== 'estate';
     cityKey(level);
+    if (level.kind === 'estate' && city && !(city.town && facts.data && city.town.sig === facts.sig)) readScreen();
     var r = route();
     if (r.view === 'city' && !busy && cityIn !== null && !slideOn) {
       var want = level.kind === 'estate' ? '' : level.repo;
@@ -630,6 +876,29 @@
     var d = info.last && info.last.date, ago = d && SH() && SH().ago ? SH().ago(d) : '';
     if (ago) bits.push('<span class="hwc-when">Updated ' + esc(ago) + '</span>');
     return bits.length ? '<div class="hwc-cp-st">' + bits.join('') + '</div>' : '';
+  }
+  /* What the town says about a project: its facts as read, and everything on its plot, by where it stands. */
+  var NOTE_ORDER = ['The building', 'Its folders', 'On the roof', 'At the door', 'In the yard', 'Beside it', 'Its grounds', 'Its history', 'Around it'];
+  function townPart(key) {
+    var ti = city && city.townInfo ? city.townInfo(key) : null;
+    if (!ti) return '';
+    var r = ti.repo || {}, d = r.deep || {}, rd = r.read || {}, rows = [];
+    if (ti.district) rows.push(['Where', ti.district + (ti.retired ? ', down its old lane' : '') + (r.stageGuess ? ' (its hub card names no category yet, so it joins Build)' : '')]);
+    var langs = (r.langs || []).slice(0, 4).map(function (l) { return l[0] + ' ' + Math.round(l[1]) + '%'; }).join(', ');
+    rows.push(['Languages', langs || 'none: notes or documents']);
+    if (r.bytes) rows.push(['Size', mb(r.bytes) + ' in ' + nf(d.files || r.files) + ' files']);
+    if (r.created) rows.push(['Made', r.created + ' (' + nf(r.age) + ' days ago)']);
+    if (d.commits) rows.push(['History', nf(d.commits) + ' commits since ' + d.first + (d.people ? ', by ' + plural(d.people, 'person', 'people') : '')]);
+    rows.push(['Read', rd.level === 'full' ? 'every file' + (rd.cached ? ', kept in this browser since ' + String(rd.readAt || '').slice(0, 10) : '')
+      : rd.level === 'partial' ? 'in part' + (rd.notes && rd.notes.length ? ': ' + rd.notes[rd.notes.length - 1] : '')
+      : 'from its list facts only: not read yet']);
+    var groups = Object.create(null), n = 0;
+    (ti.notes || []).forEach(function (x) { var sec = Array.isArray(x) ? x[0] : 'Around it', t = Array.isArray(x) ? x[1] : x; if (!t) return; (groups[sec] = groups[sec] || []).push(t); n++; });
+    var secs = NOTE_ORDER.concat(Object.keys(groups).filter(function (k) { return NOTE_ORDER.indexOf(k) < 0; })).filter(function (k) { return groups[k]; });
+    var cap = function (t) { t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); };
+    return '<dl class="hwc-cp-facts">' + rows.map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl>' +
+      (n ? '<details class="hwc-cp-notes"' + (matchMedia('(max-width: 760px)').matches ? '' : ' open') + '><summary>On its plot: ' + plural(n, 'thing') + ', each for a reason</summary>' +
+        secs.map(function (k) { return '<h4>' + esc(k) + '</h4><ul>' + groups[k].map(function (t) { return '<li>' + esc(cap(t)) + '</li>'; }).join('') + '</ul>'; }).join('') + '</details>' : '');
   }
   function cityPanel(sel) {
     lastSel = sel;
@@ -647,7 +916,18 @@
           (info.demo ? '<button type="button" class="hwc-text" data-hwc="demo" data-repo="' + esc(info.repo.name) + '">' + I('play') + 'Try the demo</button>' : '') +
           '<button type="button" class="hwc-text" data-hwc="inside" data-repo="' + esc(info.repo.name) + '">' + I('folder') + 'Look inside</button>' +
           (info.live_url ? '<a class="hwc-text" href="' + esc(info.live_url) + '" target="_blank" rel="noopener noreferrer">' + I('ext') + 'Open the live site</a>' : '') + '</div>' +
+          townPart(info.repo.name) +
           '<p class="hwc-cp-note">Look inside shows each file in the project as a building.</p>';
+      }
+    } else if (sel && sel.type === 'hood' && /^(stage|lane):/.test(sel.id)) {
+      /* a stretch of the road (a stage) or an old lane: the projects that stand there */
+      var dd = city ? city.districts.filter(function (x) { return x.hood && x.hood.id === sel.id; })[0] : null;
+      if (dd) {
+        var here = dd.towers.map(function (t) { return byName(t.item.key) || { name: t.item.name, repo: { name: t.item.key }, kindLabel: t.item.kindLabel }; });
+        html = '<span class="hwc-cat">' + esc(dd.lane ? 'Retired' : 'Idea to live') + '</span><h3 class="hwc-cp-t">' + esc(dd.label) + '</h3>' +
+          '<p class="hwc-cp-s">' + esc(dd.lane ? 'Retired projects, down an old lane off the road: marked retired on their hub card, or archived on GitHub. Their code is still there.'
+            : plural(here.length, 'project') + ' along this stretch of the road. The road runs from idea to live and round again.') + '</p>' +
+          '<div class="hwc-cp-list">' + friendly(here).map(function (i) { return '<button type="button" class="hwc-row" data-hwc="select" data-repo="' + esc(i.repo.name) + '"><span><b>' + esc(i.name) + '</b><small>' + esc(i.kindLabel || 'Project') + '</small></span>' + I('right') + '</button>'; }).join('') + '</div>';
       }
     } else if (sel && sel.type === 'hood') {
       var c = catOf(sel.id), st = stageOf(sel.id);
@@ -669,10 +949,12 @@
       var ctrl = $('.hwc-ctrl', stage); if (ctrl && html) stage.style.setProperty('--hwc-ctrl-h', ctrl.offsetHeight + 'px');
       stage.classList.toggle('has-panel', !!html);
     }
-    if (city) city.setInset(html && matchMedia('(max-width: 760px)').matches ? 0.5 : 0);
+    if (city) city.setInset(html && matchMedia('(max-width: 760px)').matches ? 0.4 : 0);
     $$('#hwc-list [data-repo]').forEach(function (b) { b.setAttribute('aria-current', String(!!(sel && sel.type === 'project' && b.getAttribute('data-repo') === sel.key))); });
     if (!html) { el.hidden = true; el.innerHTML = ''; return; }
+    var selId = sel ? sel.type + ':' + (sel.key || sel.id || sel.path || '') : '';
     el.innerHTML = '<button type="button" class="hwc-x" data-hwc="close" aria-label="Close">' + I('close') + '</button>' + html;
+    if (selId !== el.getAttribute('data-sel')) { el.scrollTop = 0; el.setAttribute('data-sel', selId); }   /* a new selection starts at its top */
     el.hidden = false;
   }
   /* The Projects list: every project in the City as a button, by district: the keyboard and
@@ -722,6 +1004,17 @@
     { id: 'clouds', label: 'Quiet for a year', text: 'Projects nobody has changed for over a year' },
     { id: 'ruins', label: 'Retired projects', text: 'Projects no longer in use' }
   ];
+  /* In the town each tour visits projects, and each stop says what its plot shows (the town's notes). */
+  var TOWN_TOURS = [
+    { id: 'line', label: 'Follow the bot round the road', text: 'From idea to live, stage by stage, and round again' },
+    { id: 'demos', label: 'Demos to try', text: 'Each project with a bus stop: a demo you can try in the hub' },
+    { id: 'live', label: 'Live projects', text: 'Each live project with a public address, and its tourist' },
+    { id: 'building', label: 'Still going up', text: 'Projects in progress, with scaffolding and a crane' },
+    { id: 'fix', label: 'Something to fix', text: 'Each brazier, and what it is lit for' },
+    { id: 'quiet', label: 'Quiet for a year', text: 'Projects still in use that nobody has changed for over a year' },
+    { id: 'ruins', label: 'Down the old lanes', text: 'Retired projects, each down an old lane' }
+  ];
+  function tourList() { return city && city.town && city.level && city.level.kind === 'estate' ? TOWN_TOURS : TOURS; }
   function toursMenu(open) {
     var m = $('#hwc-tours'), b = $('[data-hwc="tours"]');
     if (!m || !city) return;
@@ -729,7 +1022,7 @@
     if (b) b.setAttribute('aria-expanded', String(open));
     if (!open) { m.hidden = true; return; }
     var n = city.tourCounts();
-    m.innerHTML = '<div class="hwc-tours-h">Take a tour</div>' + TOURS.map(function (t) {
+    m.innerHTML = '<div class="hwc-tours-h">Take a tour</div>' + tourList().map(function (t) {
       var c = n[t.id] || 0;
       return '<button type="button" role="menuitem" data-hwc="tour" data-tour="' + t.id + '"' + (c ? '' : ' disabled') + '><b>' + esc(t.label) + '<span>' + c + '</span></b><small>' + esc(c ? t.text : 'Nothing here yet') + '</small></button>';
     }).join('');
@@ -742,7 +1035,7 @@
     if (stage) stage.classList.toggle('touring', !!st);
     if (!el) return;
     if (!st) { el.hidden = true; el.innerHTML = ''; return; }
-    var t = TOURS.filter(function (x) { return x.id === st.kind; })[0] || { label: 'Tour' };
+    var t = TOWN_TOURS.concat(TOURS).filter(function (x) { return x.id === st.kind; })[0] || { label: 'Tour' };
     el.innerHTML = '<div class="hwc-tb-k">' + esc(t.label) + (st.ride ? '' : ' · ' + (st.i + 1) + ' of ' + st.n) + '</div>' +
       '<b>' + esc(st.title || '') + '</b>' + (st.kindLabel ? '<span class="hwc-tb-kind">' + esc(st.kindLabel) + '</span>' : '') +
       '<p>' + esc(st.text || '') + '</p><div class="hwc-tb-btns">' +
@@ -841,6 +1134,15 @@
     else if (a === 'tpause') city.pauseTour(!(city.tour && city.tour.paused));
     else if (a === 'tstop') city.stopTour();
     else if (a === 'hit') cityHit(+el.getAttribute('data-i'));
+    else if (a === 'tk-item') tkItem(el);
+    else if (a === 'tk-all') { tk.all = !tk.all; tkList(); }
+    else if (a === 'tk-tab') {
+      var lst = $('#hwc-tk-list'), sc = lst && $('section[data-sec="' + el.getAttribute('data-sec') + '"]', lst);
+      if (sc) lst.scrollTo({ top: sc.offsetTop - lst.offsetTop, behavior: reduced() ? 'auto' : 'smooth' });
+    }
+    else if (a === 'read-stop') { if (facts.ctl) facts.ctl.abort(); }
+    else if (a === 'read-again') { facts.err = null; townP.error = ''; readFacts(true).then(function (res) { if (city && inCity()) giveTown(res); }, function () {}); readScreen(); }
+    else if (a === 'read-fresh') { readFacts(true).then(function (res) { if (city && inCity()) giveTown(res); }, function () {}); if (city && city.level.kind !== 'estate') city.home(); readScreen(); }
   }
   document.addEventListener('click', function (e) {
     var t = e.target;
@@ -853,6 +1155,7 @@
     action(c.getAttribute('data-hwc'), c);
   });
   document.addEventListener('input', function (e) {
+    if (e.target && e.target.id === 'hwc-tk-q') { tk.q = e.target.value; tkList(); return; }
     if (!e.target || e.target.id !== 'hwc-q') return;
     clearTimeout(citySearch.t); var v = e.target.value.trim();
     citySearch.t = setTimeout(function () { citySearch(v); }, 140);
@@ -885,7 +1188,11 @@
     }
     if (e.key === 'Escape' && document.body.classList.contains('hwc-full') && !document.fullscreenElement && !(city && (city.walking || city.tour || city.ride))) cityFull(false);
   });
-  document.addEventListener('toggle', function (e) { if (e.target && e.target.closest && e.target.closest('#hwc-key')) keyOpen = e.target.open; }, true);
+  document.addEventListener('toggle', function (e) {
+    if (!(e.target && e.target.closest && e.target.closest('#hwc-key'))) return;
+    keyOpen = e.target.open;
+    if (keyOpen) { tkPics(); tkTabs(); } else if (city) city.keyHintAt([]);
+  }, true);
   /* Leaving the City: stop walking, leave full screen, take the bot off the stage. */
   window.addEventListener('hashchange', function () {
     if (inCity()) return;
@@ -895,9 +1202,13 @@
     narrate(false);
   });
   /* The theme switch: the City cross-fades with the page. */
-  new MutationObserver(function () { if (city) city.setPalette(palette()); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(function () {
+    if (!city) return;
+    city.setPalette(palette());
+    if (tk.data) setTimeout(function () { if ($('#hwc-tk-list')) tkList(); }, 900);   /* after the cross-fade has passed half way */
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   /* Signing in or out changes what the City can show. */
-  if (GH.on) GH.on('auth', function () { treesAsked = Object.create(null); blobs = Object.create(null); });
+  if (GH.on) GH.on('auth', function () { blobs = Object.create(null); previews = Object.create(null); forgetFacts(); });
 
   function handlers() {
     return {
@@ -912,6 +1223,7 @@
       preview: cityPreviewPic,
       onTour: cityTourBar,
       onAnchor: function (a) { if (!slideOn) onAnchor(a); },
+      onTownProgress: onTownProgress,
       botSize: function () { return botSize(); }
     };
   }

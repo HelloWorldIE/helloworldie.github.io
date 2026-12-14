@@ -2,13 +2,13 @@
   "schema": 1,
   "name": "Repository Hub",
   "tagline": "Find every HelloWorld project, read about it, try its demo and browse its code",
-  "summary": "The page you are on. It reads the HelloWorldIE GitHub account when it opens. Each project shows its pictures, guides, demo, README and code, and stands as a building in the City. Signed out, it shows public projects. Sign in with GitHub, or with a read-only token, to see the private ones.",
+  "summary": "The page you are on. It reads the HelloWorldIE GitHub account when it opens. Each project shows its pictures, guides, demo, README and code. It also has a plot in the City, a town built from each project's files and its details on GitHub. Signed out, it shows public projects. Sign in with GitHub, or with a read-only token, to see the private ones.",
   "category": "ops",
   "kind": "website",
   "status": "live",
   "audience": ["internal"],
   "features": [
-    "Walk through the City, where each project is a building and its files are the streets around it",
+    "Walk through the City, a town of plots that the hub builds from each project's own files",
     "Find a project by category, kind, status or the tools it uses",
     "Follow every project along the line from idea to live",
     "Open a project's demo in a sealed frame, and follow its step-by-step guides",
@@ -23,5 +23,5 @@
     { "src": "hub/gallery/01-dashboard-light.jpg", "caption": "The one-screen dashboard with demo data, in light mode", "alt": "Four cards: projects with a live ring, weekly changes, the latest update and rules passing, with the HelloWorld bot above them" },
     { "src": "hub/gallery/02-dashboard-dark.jpg", "caption": "The same dashboard in dark mode, with a larger set of demo projects", "alt": "The dashboard's four cards on a dark ground, with the bot in lilac" }
   ],
-  "updated": "2026-11-26"
+  "updated": "2026-12-14"
 }

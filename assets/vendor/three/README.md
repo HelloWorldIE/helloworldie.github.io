@@ -13,10 +13,13 @@ CDN, because the hub page can hold a viewer's GitHub token. Replace them as a se
 | `addons/environments/RoomEnvironment.js` | https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/environments/RoomEnvironment.js | `85869bdd22f7cf0b22e68dcefe6cb710480af0f5c901a76f7a7764fd07fc8014` |
 | `addons/utils/BufferGeometryUtils.js` | https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/utils/BufferGeometryUtils.js | `c25b7930e570e9ec56173cd3b866ec8d2e10016630db3937efb439daf1cedbf6` |
 | `addons/loaders/SVGLoader.js` | https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/loaders/SVGLoader.js | `7839736ad83df8c25d339f2c1e3b7f49c595e4d444b54905f26bece24702f51f` |
+| `addons/loaders/GLTFLoader.js` | https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/loaders/GLTFLoader.js | `6f1719dcc6a179d30273dfb0de07a8c898a7981f7b08e600b446387f5967371f` |
+| `addons/utils/SkeletonUtils.js` | https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/utils/SkeletonUtils.js | `ee412be1aa05f3051c2bda8ea89612c1ba70c5c87de62b56040282120d5eb991` |
 
 Every file was also fetched from unpkg.com (`https://unpkg.com/three@0.169.0/...`) and the
 hashes matched: the first two on 2026-11-26 for the World, the other five on 2026-11-26 for the
-City.
+City. `GLTFLoader.js` and `SkeletonUtils.js` (2026-12-14, for the City's people and props) were checked
+against the SHA-256 that jsDelivr publishes for `three@0.169.0` (`data.jsdelivr.com/v1/packages/npm/three@0.169.0`).
 
 ## The one change
 
@@ -29,8 +32,8 @@ relative. In every add-on, the one line that closes its `import { ... }` block:
 ```
 
 That is line 12 of `OrbitControls.js` and `BufferGeometryUtils.js`, line 5 of
-`PointerLockControls.js`, line 6 of `CSS2DRenderer.js`, line 13 of `RoomEnvironment.js` and line 15
-of `SVGLoader.js`. Nothing else is changed. SHA-256 after the change:
+`PointerLockControls.js`, line 6 of `CSS2DRenderer.js`, line 13 of `RoomEnvironment.js`, line 15
+of `SVGLoader.js`, line 67 of `GLTFLoader.js` and line 10 of `SkeletonUtils.js`. Nothing else is changed. SHA-256 after the change:
 
 | File | SHA-256 in this repo |
 |---|---|
@@ -40,15 +43,17 @@ of `SVGLoader.js`. Nothing else is changed. SHA-256 after the change:
 | `addons/environments/RoomEnvironment.js` | `192333f7b0f991b1860acf78bebdb0eaa2fd0ecde22886e0e94461c17347fafe` |
 | `addons/utils/BufferGeometryUtils.js` | `669381049ccaa95417ff3b5a3b86d9aec517bd18ef7a615c6cf8a4cd1f502f76` |
 | `addons/loaders/SVGLoader.js` | `51570ad322af1fbd4e2f3a53a13978e232354199204f7baeb504ac444ee27f28` |
+| `addons/loaders/GLTFLoader.js` | `2374cb846efec49affd1f330a1c057b5c945ce114dcf39460d062ef0644819a7` |
+| `addons/utils/SkeletonUtils.js` | `0ab720eaf4875a706ee377bcaa253fb015f1b0cb75f5f23396fbad3696ceb585` |
 
 ## Updating
 
-1. Download the same seven paths for the new version from jsDelivr and from unpkg, and check the
+1. Download the same nine paths for the new version from jsDelivr and from unpkg, and check the
    hashes match.
 2. Make the same one-line change to each add-on, and check nothing else imports `'three'`
    (`grep -rn "from 'three'" addons/` prints nothing).
 3. Update both tables in this file and test the City (`#/city`), including Look inside, Walk the
-   streets and Connections.
+   streets, Connections and the town's people (GLTFLoader, SkeletonUtils).
 
 ## Licence
 
